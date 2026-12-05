@@ -1,7 +1,6 @@
-
 workflows:
-  android-preview:
-    name: MA Production Android preview
+  web-preview:
+    name: MA Production Web Safari
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -15,28 +14,15 @@ workflows:
           cp main.dart news.dart lib/
           cp logo.png cover.png reference.png assets/
           bash scripts/prepare.sh
-      - name: Build test APK
-        script: flutter build apk --debug
-    artifacts:
-      - build/app/outputs/flutter-apk/*.apk
-
-  ios-preview:
-    name: MA Production iOS preview
-    instance_type: mac_mini_m2
-    max_build_duration: 60
-    environment:
-      flutter: stable
-      xcode: latest
-    scripts:
-      - name: Prepare project
+          if [ ! -d web ]; then
+            flutter create --platforms=web .
+          fi
+          flutter pub get
+      - name: Build Web App
         script: |
           set -e
-          mkdir -p scripts lib assets
-          cp prepare.sh scripts/prepare.sh
-          cp main.dart news.dart lib/
-          cp logo.png cover.png reference.png assets/
-          bash scripts/prepare.sh
-      - name: Build iOS
-        script: flutter build ios --release --no-codesign
+          flutter build web --release
+          cd build/web
+          zip -r ../MA_Production_Web.zip .
     artifacts:
-      - build/ios/iphoneos/Runner.app
+      - build/MA_Production_Web.zip
