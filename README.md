@@ -6,3 +6,6 @@
 - iOS preview: Runner.app غير موقع، غير قابل للتثبيت على iPhone. يتطلب توقيع Apple وتكوين التوزيع لإنتاج IPA.
 - محلياً: بعد تثبيت Flutter وأدوات النظام، شغّل bash scripts/prepare.sh ثم flutter build apk --debug. بناء iOS يحتاج macOS وXcode.
 لم يتم تشغيل Flutter أو البناء السحابي هنا. إعدادات البناء تحتاج اختباراً. الحسابات والدفع والبث والإدارة الحقيقية غير مفعلة.
+
+
+للرفع من الهاتف: ارفع ملف MA_Production_Corrected.zip وملف codemagic.yaml الخارجي معاً إلى جذر المستودع.
