@@ -1,3 +1,4 @@
+
 workflows:
   android-preview:
     name: MA Production Android preview
@@ -9,16 +10,18 @@ workflows:
       - name: Prepare project
         script: |
           set -e
-          if [ ! -f scripts/prepare.sh ] || [ ! -f pubspec.yaml ] || [ ! -f lib/main.dart ] || [ ! -f assets/logo.png ]; then
-            unzip -o MA_Production_Corrected.zip -x codemagic.yaml
-          fi
+          mkdir -p scripts lib assets
+          cp prepare.sh scripts/prepare.sh
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
           bash scripts/prepare.sh
       - name: Build test APK
         script: flutter build apk --debug
     artifacts:
       - build/app/outputs/flutter-apk/*.apk
+
   ios-preview:
-    name: MA Production iOS unsigned preview
+    name: MA Production iOS preview
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -28,11 +31,12 @@ workflows:
       - name: Prepare project
         script: |
           set -e
-          if [ ! -f scripts/prepare.sh ] || [ ! -f pubspec.yaml ] || [ ! -f lib/main.dart ] || [ ! -f assets/logo.png ]; then
-            unzip -o MA_Production_Corrected.zip -x codemagic.yaml
-          fi
+          mkdir -p scripts lib assets
+          cp prepare.sh scripts/prepare.sh
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
           bash scripts/prepare.sh
-      - name: Build unsigned iOS app
+      - name: Build iOS
         script: flutter build ios --release --no-codesign
     artifacts:
-      - build/ios/iphoneos/Runner.app/**
+      - build/ios/iphoneos/Runner.app
