@@ -1,0 +1,24 @@
+name: arab_vip
+description: Arab Celebrities VIP prototype
+publish_to: none
+version: 1.1.0+2
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  http: ^1.2.2
+  url_launcher: ^6.3.1
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.3
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/logo.png
+  remove_alpha_ios: true
