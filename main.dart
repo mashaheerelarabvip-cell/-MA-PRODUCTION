@@ -1,24 +1,798 @@
 import 'news.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-void main()=>runApp(const VIP());
-const gold=Color(0xffe5c477), wine=Color(0xff710b20), ink=Color(0xff14090e);
-class VIP extends StatelessWidget {
- const VIP({super.key});
- @override Widget build(BuildContext context)=>MaterialApp(debugShowCheckedModeBanner:false,title:'مشاهير العرب VIP',locale:const Locale('ar'),supportedLocales:const [Locale('ar'),Locale('en')],localizationsDelegates:GlobalMaterialLocalizations.delegates,theme:ThemeData.dark(useMaterial3:true).copyWith(scaffoldBackgroundColor:ink,colorScheme:const ColorScheme.dark(primary:gold,secondary:gold,surface:Color(0xff28131c))),home:const Shell());
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: const FirebaseOptions(
+      apiKey: "AIzaSyCJwkFN-Xsn2OC3cMNyElr4yIJOW-y-_44",
+      authDomain: "ma-production-vip.firebaseapp.com",
+      projectId: "ma-production-vip",
+      storageBucket: "ma-production-vip.firebasestorage.app",
+      messagingSenderId: "349108812867",
+      appId: "1:349108812867:web:26bb8ddaaec30926b5e8f6",
+    ),
+  );
+  runApp(const VIP());
 }
-class Shell extends StatefulWidget {const Shell({super.key}); @override State<Shell> createState()=>_ShellState();}
-class _ShellState extends State<Shell>{
- int tab=0; bool follow=false,like=false,booked=false,joined=false; final requests=<String>{};
- final sections=<String,IconData>{'الدعم الإعلامي':Icons.newspaper,'الأكاديمية الفنية':Icons.music_note,'الإنتاج الفني':Icons.movie_creation_outlined,'حملة بسمة أمل':Icons.volunteer_activism,'سفراء السلام':Icons.public,'نجم الشهر':Icons.emoji_events,'المهرجانات':Icons.event,'الامتيازات':Icons.card_giftcard,'السوشيل ميديا':Icons.share,'مجتمع الأعضاء':Icons.groups,'القناة التلفزيونية':Icons.tv,'لوحة الإدارة التجريبية':Icons.admin_panel_settings};
- Widget panel(Widget child)=>Container(margin:const EdgeInsets.symmetric(vertical:8),padding:const EdgeInsets.all(16),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff3c1320),Color(0xff211019)]),border:Border.all(color:gold.withOpacity(.35)),borderRadius:BorderRadius.circular(20)),child:child);
- Widget action(String text,VoidCallback f)=>FilledButton(onPressed:f,style:FilledButton.styleFrom(backgroundColor:gold,foregroundColor:ink),child:Text(text));
- Widget heading(String text)=>Text(text,style:const TextStyle(fontSize:23,fontWeight:FontWeight.bold,color:gold));
- void detail(String name){if(name=='الدعم الإعلامي'){Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const NewsPage()));return;}Navigator.of(context).push(MaterialPageRoute(builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>Scaffold(appBar:AppBar(title:Text(name)),body:ListView(padding:const EdgeInsets.all(20),children:[Image.asset('assets/logo.png',height:130),panel(Column(children:[Icon(sections[name],size:52,color:gold),heading(name),const SizedBox(height:12),Text(name=='لوحة الإدارة التجريبية'?'طلبات الخدمات: ${requests.length} — حجوزات: ${booked?1:0} — طلبات العضوية: ${joined?1:0}':'خدمة مقترحة ضمن منصة مشاهير العرب VIP. التفعيل بعد تأكيد الشراكات.'),if(name!='لوحة الإدارة التجريبية')action(requests.contains(name)?'تم تسجيل الاهتمام':'تسجيل اهتمام تجريبي',(){setState(()=>requests.add(name));update((){});})])),const Text('نموذج محلي فقط — لا ترسل بيانات شخصية أو أموالاً.')])))));}
- Widget tiles()=>GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:1.65,crossAxisSpacing:10,mainAxisSpacing:10,children:sections.entries.map((e)=>InkWell(onTap:()=>detail(e.key),child:panel(Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(e.value,color:gold),const SizedBox(height:5),Text(e.key,textAlign:TextAlign.center)])))).toList());
- Widget home()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[ClipRRect(borderRadius:BorderRadius.circular(20),child:Image.asset('assets/cover.png',height:310,fit:BoxFit.cover)),const SizedBox(height:12),heading('من كل البلدان... إنسانية واحدة'),action('أخبار الموقع الرسمي',()=>detail('الدعم الإعلامي')),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[heading('VIP LIVE'),const Text('مهرجان الفن والسلام — عرض توضيحي'),Row(children:[action(follow?'تتابع':'متابعة',()=>setState(()=>follow=!follow)),IconButton(onPressed:()=>setState(()=>like=!like),icon:Icon(like?Icons.favorite:Icons.favorite_border,color:gold)),Text(like?'1':'0'),const Spacer(),TextButton(onPressed:()=>setState(()=>tab=2),child:const Text('الحفلات'))])])),tiles()]);
- Widget stars()=>Column(children:[heading('عالم النجوم'),const Text('ملفات افتراضية للمعاينة، لا تمثل أعضاء حقيقيين.'),for(final role in ['فنان غنائي','إعلامي','موسيقي','ممثل'])panel(ListTile(leading:const CircleAvatar(child:Icon(Icons.person)),title:Text(role),subtitle:const Text('ملف فني نموذجي'),trailing:const Icon(Icons.star_border,color:gold)))]);
- Widget live()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[heading('VIP LIVE'),panel(Column(children:[const Icon(Icons.play_circle_outline,size:100,color:gold),heading('ليلة مع النجوم'),const Text('تذكرة مشاهدة مقترحة: 10 دولار'),action(booked?'تم الحجز التجريبي':'حجز تجريبي',()=>setState(()=>booked=true)),const Text('لا يوجد بث أو دفع فعلي.')]))]);
- Widget membership()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[panel(Column(children:[Image.asset('assets/logo.png',height:150),heading('عضوية VIP'),const Text('100 دولار سنوياً',style:TextStyle(fontSize:32,color:gold)),const Text('الدعم الإعلامي • التدريب • الإنتاج • الامتيازات'),action(joined?'تم تسجيل الاهتمام':'طلب انتساب تجريبي',()=>setState(()=>joined=true))])),panel(const Text('الجمهور: مجاني\nنجم VIP: عضوية فخرية بالدعوة\nلا يتم تحصيل أي مبالغ في النموذج.'))]);
- @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(backgroundColor:ink,title:Row(children:[Image.asset('assets/logo.png',height:48,width:48),const SizedBox(width:10),const Expanded(child:Text('مشاهير العرب VIP',style:TextStyle(color:gold,fontWeight:FontWeight.bold)))])),body:SafeArea(child:ListView(padding:const EdgeInsets.all(16),children:[const Text('الأخبار من الموقع الرسمي • باقي الخدمات تجريبية',style:TextStyle(color:Colors.white54)),const SizedBox(height:10),[home,stars,live,tiles,membership][tab]()])),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.home_outlined),label:'الرئيسية'),NavigationDestination(icon:Icon(Icons.star_outline),label:'النجوم'),NavigationDestination(icon:Icon(Icons.live_tv),label:'لايف'),NavigationDestination(icon:Icon(Icons.apps),label:'الخدمات'),NavigationDestination(icon:Icon(Icons.workspace_premium),label:'VIP')]));
+
+const gold = Color(0xffe5c477);
+const wine = Color(0xff710b20);
+const ink = Color(0xff14090e);
+
+class VIP extends StatelessWidget {
+  const VIP({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'مشاهير العرب VIP',
+      locale: const Locale('ar'),
+      supportedLocales: const [
+        Locale('ar'),
+        Locale('en'),
+      ],
+      localizationsDelegates:
+          GlobalMaterialLocalizations.delegates,
+      theme: ThemeData.dark(useMaterial3: true).copyWith(
+        scaffoldBackgroundColor: ink,
+        colorScheme: const ColorScheme.dark(
+          primary: gold,
+          secondary: gold,
+          surface: Color(0xff28131c),
+        ),
+      ),
+      home: const Shell(),
+    );
+  }
+}
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int tab = 0;
+  bool follow = false;
+  bool like = false;
+  bool booked = false;
+  bool joined = false;
+
+  final requests = <String>{};
+
+  final sections = <String, IconData>{
+    'الدعم الإعلامي': Icons.newspaper,
+    'الأكاديمية الفنية': Icons.music_note,
+    'الإنتاج الفني': Icons.movie_creation_outlined,
+    'حملة بسمة أمل': Icons.volunteer_activism,
+    'سفراء السلام': Icons.public,
+    'نجم الشهر': Icons.emoji_events,
+    'المهرجانات': Icons.event,
+    'الامتيازات': Icons.card_giftcard,
+    'السوشيل ميديا': Icons.share,
+    'مجتمع الأعضاء': Icons.groups,
+    'القناة التلفزيونية': Icons.tv,
+    'المحادثات Chat': Icons.chat,
+    'لوحة الإدارة التجريبية': Icons.admin_panel_settings,
+  };
+
+  Widget panel(Widget child) => Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [
+              Color(0xff3c1320),
+              Color(0xff211019),
+            ],
+          ),
+          border: Border.all(
+            color: gold.withOpacity(.35),
+          ),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: child,
+      );
+
+  Widget action(String text, VoidCallback f) =>
+      FilledButton(
+        onPressed: f,
+        style: FilledButton.styleFrom(
+          backgroundColor: gold,
+          foregroundColor: ink,
+        ),
+        child: Text(text),
+      );
+
+  Widget heading(String text) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 23,
+          fontWeight: FontWeight.bold,
+          color: gold,
+        ),
+      );
+
+  void openAccount() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const AccountPage(),
+      ),
+    );
+  }
+
+  void detail(String name) {
+    if (name == 'الدعم الإعلامي') {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => const NewsPage(),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) => Scaffold(
+            appBar: AppBar(title: Text(name)),
+            body: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Image.asset(
+                  'assets/logo.png',
+                  height: 130,
+                ),
+                panel(
+                  Column(
+                    children: [
+                      Icon(
+                        sections[name],
+                        size: 52,
+                        color: gold,
+                      ),
+                      heading(name),
+                      const SizedBox(height: 12),
+                      Text(
+                        name == 'لوحة الإدارة التجريبية'
+                            ? 'طلبات تجريبية محلية: ${requests.length}'
+                            : name == 'المحادثات Chat'
+                                ? 'المحادثات غير مفعلة بعد. التفعيل بعد تجهيز الحماية والإشراف.'
+                                : 'خدمة مقترحة ضمن منصة مشاهير العرب VIP.',
+                      ),
+                      if (name != 'لوحة الإدارة التجريبية' &&
+                          name != 'المحادثات Chat')
+                        action(
+                          requests.contains(name)
+                              ? 'تم تسجيل الاهتمام'
+                              : 'تسجيل اهتمام تجريبي',
+                          () {
+                            setState(() => requests.add(name));
+                            update(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const Text(
+                  'نموذج تجريبي — لا ترسل أموالاً أو بيانات شخصية.',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget tiles() => GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        childAspectRatio: 1.65,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        children: sections.entries
+            .map(
+              (e) => InkWell(
+                onTap: () => detail(e.key),
+                child: panel(
+                  Column(
+                    mainAxisAlignment:
+                        MainAxisAlignment.center,
+                    children: [
+                      Icon(e.value, color: gold),
+                      const SizedBox(height: 5),
+                      Text(
+                        e.key,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+            .toList(),
+      );
+
+  Widget home() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Image.asset(
+              'assets/cover.png',
+              height: 310,
+              fit: BoxFit.cover,
+            ),
+          ),
+          const SizedBox(height: 12),
+          heading('من كل البلدان... إنسانية واحدة'),
+          StreamBuilder<User?>(
+            stream: FirebaseAuth.instance.userChanges(),
+            builder: (context, snapshot) {
+              final user = snapshot.data;
+              return panel(
+                Column(
+                  children: [
+                    const Icon(
+                      Icons.account_circle,
+                      size: 45,
+                      color: gold,
+                    ),
+                    Text(
+                      user == null
+                          ? 'انضم إلى مشاهير العرب VIP'
+                          : 'أهلاً ${user.displayName ?? "بك"}',
+                    ),
+                    action(
+                      user == null
+                          ? 'تسجيل الدخول / إنشاء حساب'
+                          : 'حسابي',
+                      openAccount,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          action(
+            'أخبار الموقع الرسمي',
+            () => detail('الدعم الإعلامي'),
+          ),
+          panel(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                heading('VIP LIVE'),
+                const Text(
+                  'مهرجان الفن والسلام — عرض توضيحي',
+                ),
+                Row(
+                  children: [
+                    action(
+                      follow ? 'تتابع' : 'متابعة',
+                      () => setState(() => follow = !follow),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          setState(() => like = !like),
+                      icon: Icon(
+                        like
+                            ? Icons.favorite
+                            : Icons.favorite_border,
+                        color: gold,
+                      ),
+                    ),
+                    Text(like ? '1' : '0'),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => setState(() => tab = 2),
+                      child: const Text('الحفلات'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          tiles(),
+        ],
+      );
+
+  Widget stars() => Column(
+        children: [
+          heading('عالم النجوم'),
+          const Text('ملفات افتراضية للمعاينة'),
+          for (final role in [
+            'فنان غنائي',
+            'إعلامي',
+            'موسيقي',
+            'ممثل',
+          ])
+            panel(
+              ListTile(
+                leading: const CircleAvatar(
+                  child: Icon(Icons.person),
+                ),
+                title: Text(role),
+                subtitle: const Text('ملف فني نموذجي'),
+                trailing: const Icon(
+                  Icons.star_border,
+                  color: gold,
+                ),
+              ),
+            ),
+        ],
+      );
+
+  Widget live() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading('VIP LIVE'),
+          panel(
+            Column(
+              children: [
+                const Icon(
+                  Icons.play_circle_outline,
+                  size: 100,
+                  color: gold,
+                ),
+                heading('ليلة مع النجوم'),
+                const Text('البث المباشر غير مفعل بعد'),
+                const Text('تذكرة مقترحة: 10 دولار'),
+                action(
+                  booked
+                      ? 'تم الحجز التجريبي'
+                      : 'حجز تجريبي',
+                  () => setState(() => booked = true),
+                ),
+                const Text('لا يوجد بث أو دفع فعلي.'),
+              ],
+            ),
+          ),
+        ],
+      );
+
+  Widget membership() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          panel(
+            Column(
+              children: [
+                Image.asset(
+                  'assets/logo.png',
+                  height: 150,
+                ),
+                heading('عضوية VIP'),
+                const Text(
+                  '100 دولار سنوياً',
+                  style: TextStyle(
+                    fontSize: 32,
+                    color: gold,
+                  ),
+                ),
+                const Text(
+                  'الدعم الإعلامي • التدريب • الإنتاج • الامتيازات',
+                ),
+                action(
+                  'تسجيل الدخول / حسابي',
+                  openAccount,
+                ),
+                action(
+                  joined
+                      ? 'تم تسجيل الاهتمام'
+                      : 'طلب انتساب تجريبي',
+                  () => setState(() => joined = true),
+                ),
+              ],
+            ),
+          ),
+          panel(
+            const Text(
+              'الجمهور: مجاني\n'
+              'نجم VIP: عضوية فخرية بالدعوة\n'
+              'العضويات المدفوعة غير مفعلة بعد.',
+            ),
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          backgroundColor: ink,
+          actions: [
+            IconButton(
+              icon: const Icon(
+                Icons.account_circle,
+                color: gold,
+              ),
+              tooltip: 'حسابي',
+              onPressed: openAccount,
+            ),
+          ],
+          title: Row(
+            children: [
+              Image.asset(
+                'assets/logo.png',
+                height: 48,
+                width: 48,
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'مشاهير العرب VIP',
+                  style: TextStyle(
+                    color: gold,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'نسخة تجريبية • الحسابات قيد الاختبار',
+                style: TextStyle(color: Colors.white54),
+              ),
+              const SizedBox(height: 10),
+              [home, stars, live, tiles, membership][tab](),
+            ],
+          ),
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (i) =>
+              setState(() => tab = i),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              label: 'الرئيسية',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.star_outline),
+              label: 'النجوم',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.live_tv),
+              label: 'لايف',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.apps),
+              label: 'الخدمات',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.workspace_premium),
+              label: 'VIP',
+            ),
+          ],
+        ),
+      );
+}
+
+class AccountPage extends StatefulWidget {
+  const AccountPage({super.key});
+
+  @override
+  State<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<AccountPage> {
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final username = TextEditingController();
+
+  bool register = false;
+  bool busy = false;
+  bool hidePassword = true;
+  String message = '';
+
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    username.dispose();
+    super.dispose();
+  }
+
+  Future<void> perform(
+    Future<void> Function() task,
+  ) async {
+    if (busy) return;
+
+    setState(() {
+      busy = true;
+      message = '';
+    });
+
+    try {
+      await task();
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        setState(() {
+          message = e.code == 'weak-password'
+              ? 'اختر كلمة مرور أقوى.'
+              : e.code == 'invalid-email'
+                  ? 'البريد الإلكتروني غير صالح.'
+                  : e.code == 'too-many-requests'
+                      ? 'حاول مجدداً في وقت لاحق.'
+                      : 'تعذر إتمام العملية. تحقق من البيانات.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          message = 'تعذر الاتصال. حاول مجدداً.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  void submit() {
+    if (email.text.trim().isEmpty ||
+        password.text.isEmpty ||
+        (register && username.text.trim().isEmpty)) {
+      setState(() => message = 'يرجى تعبئة جميع الخانات.');
+      return;
+    }
+
+    perform(() async {
+      final auth = FirebaseAuth.instance;
+
+      if (register) {
+        final result =
+            await auth.createUserWithEmailAndPassword(
+          email: email.text.trim(),
+          password: password.text,
+        );
+
+        await result.user?.updateDisplayName(
+          username.text.trim(),
+        );
+
+        await result.user?.sendEmailVerification();
+      } else {
+        await auth.signInWithEmailAndPassword(
+          email: email.text.trim(),
+          password: password.text,
+        );
+      }
+
+      if (mounted) password.clear();
+    });
+  }
+
+  void resetPassword() {
+    if (email.text.trim().isEmpty) {
+      setState(() => message = 'أدخل بريدك الإلكتروني.');
+      return;
+    }
+
+    perform(() async {
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: email.text.trim(),
+      );
+
+      if (mounted) {
+        setState(() {
+          message = 'إذا كان الحساب موجوداً، تحقق من بريدك.';
+        });
+      }
+    });
+  }
+
+  InputDecoration decoration(
+    String label,
+    IconData icon,
+  ) =>
+      InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, color: gold),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: ink,
+        title: const Text('حسابي'),
+      ),
+      body: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.userChanges(),
+        builder: (context, snapshot) {
+          final user = snapshot.data;
+
+          return ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Image.asset(
+                'assets/logo.png',
+                height: 160,
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'مشاهير العرب VIP',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: gold,
+                  fontSize: 27,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Text(
+                'MA PRODUCTION',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: gold),
+              ),
+              const SizedBox(height: 24),
+              if (user != null) ...[
+                const Icon(
+                  Icons.account_circle,
+                  size: 80,
+                  color: gold,
+                ),
+                Text(
+                  user.displayName ?? 'عضو جديد',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    color: gold,
+                  ),
+                ),
+                Text(
+                  user.email ?? '',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 15),
+                Text(
+                  user.emailVerified
+                      ? 'البريد الإلكتروني مؤكد'
+                      : 'يرجى تأكيد البريد الإلكتروني',
+                  textAlign: TextAlign.center,
+                ),
+                if (!user.emailVerified) ...[
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => perform(() async {
+                              await user.sendEmailVerification();
+                              if (mounted) {
+                                setState(() {
+                                  message = 'تحقق من بريدك.';
+                                });
+                              }
+                            }),
+                    child: const Text('إرسال رسالة التأكيد'),
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => perform(() async {
+                              await user.reload();
+                            }),
+                    child: const Text('تحديث حالة التأكيد'),
+                  ),
+                ],
+                const Text(
+                  'حساب جمهور — لا يمنح صلاحيات VIP أو الإدارة.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => perform(() async {
+                            await FirebaseAuth.instance.signOut();
+                            if (mounted) {
+                              password.clear();
+                              email.clear();
+                              username.clear();
+                              setState(() => register = false);
+                            }
+                          }),
+                  child: const Text('تسجيل الخروج'),
+                ),
+              ] else ...[
+                if (register) ...[
+                  TextField(
+                    controller: username,
+                    decoration: decoration(
+                      'اسم المستخدم',
+                      Icons.person,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                TextField(
+                  controller: email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: decoration(
+                    'البريد الإلكتروني',
+                    Icons.email,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: password,
+                  obscureText: hidePassword,
+                  decoration: decoration(
+                    'كلمة المرور',
+                    Icons.lock,
+                  ).copyWith(
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        hidePassword
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                      ),
+                      onPressed: () => setState(
+                        () => hidePassword = !hidePassword,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                FilledButton(
+                  onPressed: busy ? null : submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: gold,
+                    foregroundColor: ink,
+                    minimumSize: const Size(0, 52),
+                  ),
+                  child: Text(
+                    register
+                        ? 'إنشاء حساب جديد'
+                        : 'تسجيل الدخول',
+                  ),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => setState(() {
+                            register = !register;
+                            message = '';
+                            password.clear();
+                          }),
+                  child: Text(
+                    register
+                        ? 'لدي حساب بالفعل'
+                        : 'إنشاء حساب جديد',
+                  ),
+                ),
+                TextButton(
+                  onPressed: busy ? null : resetPassword,
+                  child: const Text('نسيت كلمة المرور؟'),
+                ),
+              ],
+              if (busy) const LinearProgressIndicator(),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: gold),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
