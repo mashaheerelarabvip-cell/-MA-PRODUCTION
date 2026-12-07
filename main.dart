@@ -894,62 +894,81 @@ class _MemberProfileState extends State<MemberProfile> {
 
 class VipChat extends StatefulWidget {
   const VipChat({super.key});
-  @override
-  State<VipChat> createState() => _VipChatState();
+  @override State<VipChat> createState() => _VipChatState();
 }
 class _VipChatState extends State<VipChat> {
   final text = TextEditingController();
   final db = FirebaseFirestore.instance;
   bool busy = false;
-  final hidden = <String>{};
-  @override
-  void dispose() { text.dispose(); super.dispose(); }
-  void notice(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
-  Future<void> send(User user) async {
-    final value = text.text.trim();
-    if (busy || value.isEmpty || value.length > 500) return;
-    setState(() => busy = true);
-    try {
-      await db.collection('chatMessages').add({'uid':user.uid,'text':value,'createdAt':FieldValue.serverTimestamp()});
-      if (mounted && text.text.trim() == value) text.clear();
-    } catch (_) { notice('تعذر الإرسال. تحقق من الصلاحية والاتصال.'); }
-    finally { if (mounted) setState(() => busy = false); }
+  @override void dispose() { text.dispose(); super.dispose(); }
+  void notice(String s) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s))); }
+  Future<void> run(Future<void> Function() f) async {
+    try { await f(); } catch (_) { notice('تعذر تنفيذ العملية. تحقق من الصلاحيات.'); }
   }
-  Future<void> report(User user, String id) async {
-    try {
-      await db.collection('chatReports').doc(id).collection('reports').doc(user.uid).set({'createdAt':FieldValue.serverTimestamp()});
-      notice('تم إرسال البلاغ للإدارة');
-    } catch (_) { notice('تعذر إرسال البلاغ أو سبق الإبلاغ.'); }
+  Future<void> send(User u) async {
+    final v=text.text.trim(); if(busy || v.isEmpty || v.length>500) return;
+    setState(()=>busy=true);
+    await run(() async { await db.collection('chatMessages').add({'uid':u.uid,'text':v,'createdAt':FieldValue.serverTimestamp(),'hidden':false}); if(mounted && text.text.trim()==v) text.clear(); });
+    if(mounted) setState(()=>busy=false);
   }
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('VIP CHAT • اختبار مغلق')),
-    body: StreamBuilder<User?>(stream: FirebaseAuth.instance.userChanges(), builder: (context, auth) {
-      final user = auth.data;
-      if (user == null || !user.emailVerified) return const Center(child: Text('سجل الدخول وأكد بريدك أولاً.'));
-      return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream: db.collection('chatAccess').doc(user.uid).snapshots(), builder: (context, access) {
-        if (access.hasError) return const Center(child: Text('تعذر التحقق من الصلاحية.'));
-        if (!access.hasData) return const Center(child: CircularProgressIndicator());
-        if (access.data?.data()?['enabled'] != true) return const Center(child: Text('الغرفة مغلقة حتى موافقة الإدارة.'));
-        return Column(children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('اختبار مغلق بإشراف الإدارة. لا تشارك معلومات شخصية.')),
-          Expanded(child: StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: db.collection('chatMessages').orderBy('createdAt',descending:true).limit(50).snapshots(), builder: (context, snap) {
-            if (snap.hasError) return const Center(child: Text('تعذر تحميل الرسائل.'));
-            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-            final docs = snap.data!.docs.where((d) => !hidden.contains(d.data()['uid'])).toList();
-            return ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(context,i) {
-              final d = docs[i]; final data = d.data(); final mine = data['uid'] == user.uid;
-              return Align(alignment:mine ? Alignment.centerRight : Alignment.centerLeft,child: Card(color:mine ? wine : const Color(0xff28131c),child: Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(mine ? 'أنا' : 'عضو تجريبي',style:const TextStyle(color:gold)),
-                Text(data['text'] as String? ?? ''),
-                if (!mine) PopupMenuButton<String>(onSelected:(v) { if(v=='report') { report(user,d.id); } else { setState(() => hidden.add(data['uid'] as String)); } },itemBuilder:(_)=>const [PopupMenuItem(value:'report',child:Text('إبلاغ')),PopupMenuItem(value:'hide',child:Text('إخفاء رسائل العضو مؤقتاً'))])
-              ]))));
-            });
-          })),
-          Wrap(children: ['😀','❤️','👏','😂','🌹','🎵','👍'].map((e)=>TextButton(onPressed:(){if(text.text.length+e.length<=500) text.text += e;},child:Text(e))).toList()),
-          SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(user),icon:const Icon(Icons.send,color:gold))])))
-        ]);
+  Future<bool> confirm(String label) async => await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(label),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تأكيد'))])) ?? false;
+  CollectionReference<Map<String,dynamic>> blocks(User u)=>db.collection('chatBlocks').doc(u.uid).collection('members');
+  void manage(User u, bool admin) {
+    Navigator.push(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(admin?'إدارة الشات':'الأعضاء المحجوبون')),body:ListView(children:[
+      const ListTile(title:Text('البلوك الشخصي')),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:blocks(u).snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text('عضو محجوب ${d.id.substring(0,6)}'),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('فك البلوك')))])),
+      if(admin) ...[
+        const ListTile(title:Text('الحظر والكتم')),
+        StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collection('chatSanctions').snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text(d.data()['mode']=='ban'?'محظور':'مكتوم'),subtitle:Text(d.id),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('إلغاء العقوبة')))])),
+        const ListTile(title:Text('البلاغات')),
+        StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collectionGroup('reports').limit(50).snapshots(),builder:(c,s)=>Column(children:[if(s.hasError) const Text('تعذر تحميل البلاغات'),for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:const Text('بلاغ عن رسالة'),subtitle:Text(d.reference.parent.parent?.id ?? ''),onTap:()=>run(() async { final id=d.reference.parent.parent!.id; final msg=await db.collection('chatMessages').doc(id).get(); if(!mounted)return; await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('مراجعة البلاغ'),content:Text(msg.data()?['text'] as String? ?? 'الرسالة غير متاحة'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))])); }))]))
+      ]
+    ]))));
+  }
+  Widget room(User u,bool admin,bool muted) => Column(children:[
+    ListTile(title:const Text('غرفة اختبار مغلقة'),subtitle:const Text('لا تشارك معلومات شخصية'),trailing:IconButton(icon:const Icon(Icons.settings,color:gold),onPressed:()=>manage(u,admin))),
+    Expanded(child:StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:blocks(u).snapshots(),builder:(c,b){
+      if(b.hasError)return const Center(child:Text('تعذر تحميل البلوك'));
+      if(!b.hasData)return const Center(child:CircularProgressIndicator());
+      final blocked=b.data!.docs.map((d)=>d.id).toSet();
+      final query=admin?db.collection('chatMessages').orderBy('createdAt',descending:true).limit(50):db.collection('chatMessages').where('hidden',isEqualTo:false).orderBy('createdAt',descending:true).limit(50);
+      return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:query.snapshots(),builder:(c,s){
+        if(s.hasError)return const Center(child:Text('تعذر تحميل الرسائل. تحقق من القواعد والفهرس.'));
+        if(!s.hasData)return const Center(child:CircularProgressIndicator());
+        final docs=s.data!.docs.where((d)=>!blocked.contains(d.data()['uid'])).toList();
+        return ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(c,i){final d=docs[i];final a=d.data();final uid=a['uid'] as String;final mine=uid==u.uid;final hidden=a['hidden']==true;
+          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:Text(mine?'أنا':'عضو تجريبي',style:const TextStyle(color:gold)),subtitle:Text('${hidden?'[مخفية] ':''}${a['text']}'),trailing:PopupMenuButton<String>(onSelected:(v) async {
+            if(v=='report') await run(() async {await db.collection('chatReports').doc(d.id).collection('reports').doc(u.uid).set({'createdAt':FieldValue.serverTimestamp()});notice('تم إرسال البلاغ');});
+            if(v=='block') await run(()=>blocks(u).doc(uid).set({'blocked':true}));
+            if(v=='hide') await run(()=>d.reference.update({'hidden':!hidden}));
+            if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(()=>d.reference.delete());
+            if((v=='ban'||v=='mute') && await confirm('تأكيد العقوبة؟')) await run(()=>db.collection('chatSanctions').doc(uid).set({'mode':v}));
+          },itemBuilder:(_)=>[if(!mine) ...[const PopupMenuItem(value:'report',child:Text('إبلاغ')),const PopupMenuItem(value:'block',child:Text('بلوك شخصي'))],if(admin)...[PopupMenuItem(value:'hide',child:Text(hidden?'إظهار للجميع':'إخفاء عن الجميع')),const PopupMenuItem(value:'delete',child:Text('حذف للجميع')),if(!mine)...[const PopupMenuItem(value:'ban',child:Text('حظر العضو')),const PopupMenuItem(value:'mute',child:Text('كتم العضو'))]]])));
+        });
       });
-    }),
-  );
+    })),
+    if(muted) const Text('تم إيقاف إرسال الرسائل') else ...[
+      Wrap(children:['😀','❤️','👏','😂','🌹','🎵','👍'].map((e)=>TextButton(onPressed:(){if(text.text.length+e.length<=500)text.text+=e;},child:Text(e))).toList()),
+      SafeArea(top:false,child:Row(children:[Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
+    ]
+  ]);
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.5')),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+    final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
+    return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
+      if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
+      if(!x.hasData)return const Center(child:CircularProgressIndicator());
+      if(x.data!.data()?['enabled']!=true)return const Center(child:Text('الغرفة مغلقة'));
+      return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAdmins').doc(u.uid).snapshots(),builder:(c,m){
+        if(m.hasError)return const Center(child:Text('تعذر التحقق من الإدارة'));
+        if(!m.hasData)return const Center(child:CircularProgressIndicator());
+        final admin=m.data!.data()?['enabled']==true;
+        return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatSanctions').doc(u.uid).snapshots(),builder:(c,t){
+          if(t.hasError)return const Center(child:Text('تعذر التحقق من الحظر'));
+          if(!t.hasData)return const Center(child:CircularProgressIndicator());
+          final mode=t.data!.data()?['mode'];if(mode=='ban')return const Center(child:Text('تم حظرك من الشات'));
+          return room(u,admin,mode=='mute');
+        });
+      });
+    });
+  }));
 }
