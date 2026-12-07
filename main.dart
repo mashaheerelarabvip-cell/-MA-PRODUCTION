@@ -129,6 +129,10 @@ class _ShellState extends State<Shell> {
   }
 
   void detail(String name) {
+    if (name == 'المحادثات Chat') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VipChat()));
+      return;
+    }
     if (name == 'الدعم الإعلامي') {
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -885,5 +889,67 @@ class _MemberProfileState extends State<MemberProfile> {
         },
       );
     },
+  );
+}
+
+class VipChat extends StatefulWidget {
+  const VipChat({super.key});
+  @override
+  State<VipChat> createState() => _VipChatState();
+}
+class _VipChatState extends State<VipChat> {
+  final text = TextEditingController();
+  final db = FirebaseFirestore.instance;
+  bool busy = false;
+  final hidden = <String>{};
+  @override
+  void dispose() { text.dispose(); super.dispose(); }
+  void notice(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
+  Future<void> send(User user) async {
+    final value = text.text.trim();
+    if (busy || value.isEmpty || value.length > 500) return;
+    setState(() => busy = true);
+    try {
+      await db.collection('chatMessages').add({'uid':user.uid,'text':value,'createdAt':FieldValue.serverTimestamp()});
+      if (mounted && text.text.trim() == value) text.clear();
+    } catch (_) { notice('تعذر الإرسال. تحقق من الصلاحية والاتصال.'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> report(User user, String id) async {
+    try {
+      await db.collection('chatReports').doc(id).collection('reports').doc(user.uid).set({'createdAt':FieldValue.serverTimestamp()});
+      notice('تم إرسال البلاغ للإدارة');
+    } catch (_) { notice('تعذر إرسال البلاغ أو سبق الإبلاغ.'); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('VIP CHAT • اختبار مغلق')),
+    body: StreamBuilder<User?>(stream: FirebaseAuth.instance.userChanges(), builder: (context, auth) {
+      final user = auth.data;
+      if (user == null || !user.emailVerified) return const Center(child: Text('سجل الدخول وأكد بريدك أولاً.'));
+      return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream: db.collection('chatAccess').doc(user.uid).snapshots(), builder: (context, access) {
+        if (access.hasError) return const Center(child: Text('تعذر التحقق من الصلاحية.'));
+        if (!access.hasData) return const Center(child: CircularProgressIndicator());
+        if (access.data?.data()?['enabled'] != true) return const Center(child: Text('الغرفة مغلقة حتى موافقة الإدارة.'));
+        return Column(children: [
+          const Padding(padding: EdgeInsets.all(12), child: Text('اختبار مغلق بإشراف الإدارة. لا تشارك معلومات شخصية.')),
+          Expanded(child: StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream: db.collection('chatMessages').orderBy('createdAt',descending:true).limit(50).snapshots(), builder: (context, snap) {
+            if (snap.hasError) return const Center(child: Text('تعذر تحميل الرسائل.'));
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            final docs = snap.data!.docs.where((d) => !hidden.contains(d.data()['uid'])).toList();
+            return ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(context,i) {
+              final d = docs[i]; final data = d.data(); final mine = data['uid'] == user.uid;
+              return Align(alignment:mine ? Alignment.centerRight : Alignment.centerLeft,child: Card(color:mine ? wine : const Color(0xff28131c),child: Padding(padding:const EdgeInsets.all(12),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(mine ? 'أنا' : 'عضو تجريبي',style:const TextStyle(color:gold)),
+                Text(data['text'] as String? ?? ''),
+                if (!mine) PopupMenuButton<String>(onSelected:(v) { if(v=='report') { report(user,d.id); } else { setState(() => hidden.add(data['uid'] as String)); } },itemBuilder:(_)=>const [PopupMenuItem(value:'report',child:Text('إبلاغ')),PopupMenuItem(value:'hide',child:Text('إخفاء رسائل العضو مؤقتاً'))])
+              ]))));
+            });
+          })),
+          Wrap(children: ['😀','❤️','👏','😂','🌹','🎵','👍'].map((e)=>TextButton(onPressed:(){if(text.text.length+e.length<=500) text.text += e;},child:Text(e))).toList()),
+          SafeArea(top:false,child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(user),icon:const Icon(Icons.send,color:gold))])))
+        ]);
+      });
+    }),
   );
 }
