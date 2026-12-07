@@ -1,4 +1,5 @@
 import 'news.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -80,7 +81,6 @@ class _ShellState extends State<Shell> {
     'مجتمع الأعضاء': Icons.groups,
     'القناة التلفزيونية': Icons.tv,
     'المحادثات Chat': Icons.chat,
-    'لوحة الإدارة التجريبية': Icons.admin_panel_settings,
   };
 
   Widget panel(Widget child) => Container(
@@ -546,7 +546,7 @@ class _AccountPageState extends State<AccountPage> {
   void submit() {
     if (email.text.trim().isEmpty ||
         password.text.isEmpty ||
-        (register && username.text.trim().isEmpty)) {
+        (register && (username.text.trim().isEmpty || username.text.trim().length > 80))) {
       setState(() => message = 'يرجى تعبئة جميع الخانات.');
       return;
     }
@@ -687,14 +687,15 @@ class _AccountPageState extends State<AccountPage> {
                         ? null
                         : () => perform(() async {
                               await user.reload();
+                              await FirebaseAuth.instance.currentUser?.getIdToken(true);
                             }),
                     child: const Text('تحديث حالة التأكيد'),
                   ),
                 ],
-                const Text(
-                  'حساب جمهور — لا يمنح صلاحيات VIP أو الإدارة.',
-                  textAlign: TextAlign.center,
-                ),
+                if (user.emailVerified)
+                  MemberProfile(key: ValueKey(user.uid), user: user)
+                else
+                  const Text('أكد بريدك لتفعيل الملف الشخصي.'),
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: busy
@@ -795,4 +796,94 @@ class _AccountPageState extends State<AccountPage> {
       ),
     );
   }
+}
+
+class MemberProfile extends StatefulWidget {
+  final User user;
+  const MemberProfile({super.key, required this.user});
+  @override
+  State<MemberProfile> createState() => _MemberProfileState();
+}
+
+class _MemberProfileState extends State<MemberProfile> {
+  late final DocumentReference<Map<String, dynamic>> ref;
+  late final Future<void> ready;
+  bool saving = false;
+  String message = '';
+
+  @override
+  void initState() {
+    super.initState();
+    ref = FirebaseFirestore.instance.collection('users').doc(widget.user.uid);
+    ready = initializeProfile();
+  }
+
+  Future<void> initializeProfile() async {
+    await widget.user.getIdToken(true);
+    final raw = (widget.user.displayName ?? '').trim();
+    final name = raw.isNotEmpty && raw.length <= 80 ? raw : 'عضو جديد';
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final snapshot = await transaction.get(ref);
+      if (!snapshot.exists) {
+        transaction.set(ref, {'name': name, 'role': 'audience', 'verified': false});
+      }
+    });
+  }
+
+  Future<void> editName(String current) async {
+    String draft = current;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل اسم العرض'),
+        content: TextFormField(initialValue: current, maxLength: 80,
+          onChanged: (value) => draft = value,
+          decoration: const InputDecoration(labelText: 'اسم العرض')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, draft.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (!mounted || name == null || name.isEmpty || name.length > 80) return;
+    setState(() { saving = true; message = ''; });
+    try {
+      await ref.update({'name': name});
+      await widget.user.updateDisplayName(name);
+      if (mounted) setState(() => message = 'تم حفظ الاسم');
+    } catch (_) {
+      if (mounted) setState(() => message = 'تعذر إكمال التحديث. حاول مجدداً.');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: ready,
+    builder: (context, state) {
+      if (state.hasError) return const Text('تعذر تحميل الملف الشخصي. أعد فتح حسابي وتحقق من الاتصال والقواعد.');
+      if (state.connectionState != ConnectionState.done) return const LinearProgressIndicator();
+      return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: ref.snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Text('تعذر قراءة الملف الشخصي.');
+          final data = snapshot.data?.data();
+          if (data == null) return const LinearProgressIndicator();
+          final name = data['name'] as String? ?? 'عضو جديد';
+          final role = data['role'];
+          final label = role == 'vip' ? 'عضو VIP' : role == 'star' ? 'نجم' : role == 'admin' ? 'إدارة' : 'جمهور مجاني';
+          return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+            const Text('الملف الشخصي', style: TextStyle(color: gold, fontSize: 22)),
+            Text(name),
+            Text('نوع العضوية: $label'),
+            Text(data['verified'] == true ? 'الملف موثق' : 'الملف غير موثق'),
+            TextButton(onPressed: saving ? null : () => editName(name), child: const Text('تعديل اسم العرض')),
+            if (saving) const LinearProgressIndicator(),
+            Text(message),
+          ])));
+        },
+      );
+    },
+  );
 }
