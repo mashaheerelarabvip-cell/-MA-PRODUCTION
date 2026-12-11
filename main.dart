@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:image_picker/image_picker.dart';
+import 'package:image/image.dart' as img;
 import 'news.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -880,6 +883,7 @@ class _MemberProfileState extends State<MemberProfile> {
           return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
             const Text('الملف الشخصي', style: TextStyle(color: gold, fontSize: 22)),
             Text(name),
+            ChatProfileEditor(uid: widget.user.uid, initialName: name),
             Text('نوع العضوية: $label'),
             Text(data['verified'] == true ? 'الملف موثق' : 'الملف غير موثق'),
             TextButton(onPressed: saving ? null : () => editName(name), child: const Text('تعديل اسم العرض')),
@@ -903,7 +907,7 @@ class _VipChatState extends State<VipChat> {
   @override void dispose() { text.dispose(); super.dispose(); }
   void notice(String s) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s))); }
   Future<void> run(Future<void> Function() f) async {
-    try { await f(); } catch (_) { notice('تعذر تنفيذ العملية. تحقق من الصلاحيات.'); }
+    try { await f(); notice('تم تنفيذ العملية'); } catch (_) { notice('تعذر تنفيذ العملية. تحقق من الصلاحيات.'); }
   }
   Future<void> send(User u) async {
     final v=text.text.trim(); if(busy || v.isEmpty || v.length>500) return;
@@ -916,7 +920,7 @@ class _VipChatState extends State<VipChat> {
   void manage(User u, bool admin) {
     Navigator.push(context,MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(title:Text(admin?'إدارة الشات':'الأعضاء المحجوبون')),body:ListView(children:[
       const ListTile(title:Text('البلوك الشخصي')),
-      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:blocks(u).snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text('عضو محجوب ${d.id.substring(0,6)}'),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('فك البلوك')))])),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:blocks(u).snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text('عضو محجوب ${d.id.length > 6 ? d.id.substring(0,6) : d.id}'),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('فك البلوك')))])),
       if(admin) ...[
         const ListTile(title:Text('الحظر والكتم')),
         StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collection('chatSanctions').snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text(d.data()['mode']=='ban'?'محظور':'مكتوم'),subtitle:Text(d.id),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('إلغاء العقوبة')))])),
@@ -937,8 +941,8 @@ class _VipChatState extends State<VipChat> {
         if(!s.hasData)return const Center(child:CircularProgressIndicator());
         final docs=s.data!.docs.where((d)=>!blocked.contains(d.data()['uid'])).toList();
         return ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(c,i){final d=docs[i];final a=d.data();final uid=a['uid'] as String;final mine=uid==u.uid;final hidden=a['hidden']==true;
-          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:Text(mine?'أنا':'عضو تجريبي',style:const TextStyle(color:gold)),subtitle:Text('${hidden?'[مخفية] ':''}${a['text']}'),trailing:PopupMenuButton<String>(onSelected:(v) async {
-            if(v=='report') await run(() async {await db.collection('chatReports').doc(d.id).collection('reports').doc(u.uid).set({'createdAt':FieldValue.serverTimestamp()});notice('تم إرسال البلاغ');});
+          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Text('${hidden?'[مخفية] ':''}${a['text']}'),trailing:PopupMenuButton<String>(onSelected:(v) async {
+            if(v=='report') await run(() async {await db.collection('chatReports').doc(d.id).collection('reports').doc(u.uid).set({'createdAt':FieldValue.serverTimestamp()});});
             if(v=='block') await run(()=>blocks(u).doc(uid).set({'blocked':true}));
             if(v=='hide') await run(()=>d.reference.update({'hidden':!hidden}));
             if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(()=>d.reference.delete());
@@ -952,7 +956,7 @@ class _VipChatState extends State<VipChat> {
       SafeArea(top:false,child:Row(children:[Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.5')),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.6')),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
@@ -971,4 +975,95 @@ class _VipChatState extends State<VipChat> {
       });
     });
   }));
+}
+
+DocumentReference<Map<String,dynamic>> chatProfile(String uid) =>
+    FirebaseFirestore.instance.collection('chatProfiles').doc(uid);
+
+Widget profileAvatar(dynamic photo) {
+  if (photo is String && photo.isNotEmpty && photo.length <= 40000) {
+    try {
+      return ClipOval(child: Image.memory(base64Decode(photo), width: 44,
+        height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) =>
+        Image.asset('assets/logo.png', width: 44, height: 44)));
+    } catch (_) {}
+  }
+  return ClipOval(child: Image.asset('assets/logo.png', width: 44, height: 44));
+}
+
+class ChatIdentity extends StatelessWidget {
+  final String uid;
+  final bool mine;
+  const ChatIdentity({super.key, required this.uid, this.mine = false});
+  @override Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+    stream: chatProfile(uid).snapshots(), builder: (context, snapshot) {
+      final data = snapshot.hasError ? null : snapshot.data?.data();
+      return Row(children: [profileAvatar(data?['photo']), const SizedBox(width: 8),
+        Expanded(child: Text(mine ? 'أنا' : (data?['name'] as String? ?? 'عضو'),
+          style: const TextStyle(color: gold), overflow: TextOverflow.ellipsis))]);
+    });
+}
+
+class ChatProfileEditor extends StatefulWidget {
+  final String uid, initialName;
+  const ChatProfileEditor({super.key, required this.uid, required this.initialName});
+  @override State<ChatProfileEditor> createState() => _ChatProfileEditorState();
+}
+class _ChatProfileEditorState extends State<ChatProfileEditor> {
+  bool busy = false;
+  String status = '';
+  Future<void> save(String name, String photo) async {
+    await chatProfile(widget.uid).set({'name': name, 'photo': photo});
+  }
+  Future<void> edit(Map<String,dynamic>? data, String action) async {
+    if (busy) return;
+    setState(() { busy = true; status = ''; });
+    try {
+      var name = data?['name'] as String? ?? 'عضو';
+      var photo = data?['photo'] as String? ?? '';
+      if (action == 'name') {
+        var draft = name;
+        final result = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+          title: const Text('اسم مستعار للشات'), content: TextFormField(initialValue: name,
+          maxLength: 80, onChanged: (v) => draft = v), actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, draft.trim()), child: const Text('حفظ'))]));
+        if (result == null || result.isEmpty || result.length > 80) return;
+        name = result;
+      } else if (action == 'photo') {
+        final consent = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+          title: const Text('خصوصية الصورة'), content: const Text('اختر صورة رمزية لا تكشف هويتك أو معلوماتك الشخصية. أعضاء الغرفة يمكنهم حفظ الصورة.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(c,false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c,true), child: const Text('متابعة'))]));
+        if (consent != true) return;
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 512, maxHeight: 512);
+        if (file == null) return;
+        if (await file.length() > 5000000) throw Exception('size');
+        final decoded = img.decodeImage(await file.readAsBytes());
+        if (decoded == null) throw Exception('image');
+        final resized = img.copyResizeCropSquare(decoded, size: 128);
+        final clean = img.Image(width: 128, height: 128);
+        img.compositeImage(clean, resized);
+        photo = base64Encode(img.encodeJpg(clean, quality: 65));
+        if (photo.length > 40000) throw Exception('size');
+      } else if (action == 'remove') { photo = ''; }
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.uid) return;
+      await save(name, photo);
+      if (mounted) setState(() => status = 'تم الحفظ');
+    } catch (_) {
+      if (mounted) setState(() => status = 'تعذر الحفظ. تحقق من الصورة والصلاحيات.');
+    } finally { if (mounted) setState(() => busy = false); }
+  }
+  @override Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+    stream: chatProfile(widget.uid).snapshots(), builder: (c,s) {
+      if (s.hasError) return const Text('ملف الشات متاح للأعضاء المصرح لهم فقط');
+      if (!s.hasData) return const LinearProgressIndicator();
+      final data = s.data!.data();
+      return Column(children: [const Text('ملف الشات المغلق'), profileAvatar(data?['photo']),
+        Text(data?['name'] as String? ?? 'لم يتم إعداد اسم الشات'),
+        Wrap(children: [TextButton(onPressed: busy ? null : () => edit(data,'name'), child: const Text('اسم الشات')),
+          TextButton(onPressed: busy ? null : () => edit(data,'photo'), child: const Text('اختيار صورة رمزية')),
+          TextButton(onPressed: busy ? null : () => edit(data,'remove'), child: const Text('حذف الصورة'))]),
+        if (busy) const LinearProgressIndicator(), Text(status)]);
+    });
 }
