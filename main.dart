@@ -956,7 +956,7 @@ class _VipChatState extends State<VipChat> {
       SafeArea(top:false,child:Row(children:[Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.6')),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.6.1')),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
@@ -999,7 +999,7 @@ class ChatIdentity extends StatelessWidget {
     stream: chatProfile(uid).snapshots(), builder: (context, snapshot) {
       final data = snapshot.hasError ? null : snapshot.data?.data();
       return Row(children: [profileAvatar(data?['photo']), const SizedBox(width: 8),
-        Expanded(child: Text(mine ? 'أنا' : (data?['name'] as String? ?? 'عضو'),
+        Expanded(child: Text((data?['name'] as String? ?? 'عضو'),
           style: const TextStyle(color: gold), overflow: TextOverflow.ellipsis))]);
     });
 }
