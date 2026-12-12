@@ -912,7 +912,7 @@ class _VipChatState extends State<VipChat> {
     final chosen = await showModalBottomSheet<String>(context:context,builder:(ctx)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:ref.snapshots(),builder:(c,s){
       final favorites = s.data?.data() ?? <String,dynamic>{};
       final keys = stickers.keys.toList()..sort((a,b)=>(favorites[b]==true?1:0).compareTo(favorites[a]==true?1:0));
-      return SafeArea(child:ListView(shrinkWrap:true,children:[const ListTile(title:Text('VIP STICKERS',style:TextStyle(color:gold))),if(s.hasError) const Text('تعذر تحميل المفضلة'),for(final k in keys) ListTile(title:Text(k,style:const TextStyle(color:gold,fontSize:25)),onTap:()=>Navigator.pop(ctx,k),trailing:IconButton(icon:Icon(favorites[k]==true?Icons.star:Icons.star_border,color:gold),onPressed:()=>run(()=>ref.set({k:favorites[k]!=true},SetOptions(merge:true))))]));
+      return SafeArea(child:ListView(shrinkWrap:true,children:[const ListTile(title:Text('VIP STICKERS',style:TextStyle(color:gold))),if(s.hasError) const Text('تعذر تحميل المفضلة'),for(final k in keys) ListTile(title:Text(k,style:const TextStyle(color:gold,fontSize:25)),onTap:()=>Navigator.pop(ctx,k),trailing:IconButton(icon:Icon(favorites[k]==true?Icons.star:Icons.star_border,color:gold),onPressed:()=>run(()=>ref.set({k:favorites[k]!=true},SetOptions(merge:true)))))]));
     }));
     if(!mounted || chosen==null || busy || FirebaseAuth.instance.currentUser?.uid!=u.uid)return;
     setState(()=>busy=true);
