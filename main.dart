@@ -906,6 +906,20 @@ class _VipChatState extends State<VipChat> {
   final text = TextEditingController();
   final db = FirebaseFirestore.instance;
   String? replyId;
+  static const stickers = <String, String>{'👑 VIP':'👑 VIP','⭐ نجم':'⭐ نجم','🏆 مبروك':'🏆 مبروك','🌹 تحية':'🌹 تحية','👏 برافو':'👏 برافو','🕊️ سلام':'🕊️ سلام'};
+  Future<void> stickerPicker(User u) async {
+    final ref = db.collection('chatStickerFavorites').doc(u.uid);
+    final chosen = await showModalBottomSheet<String>(context:context,builder:(ctx)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:ref.snapshots(),builder:(c,s){
+      final favorites = s.data?.data() ?? <String,dynamic>{};
+      final keys = stickers.keys.toList()..sort((a,b)=>(favorites[b]==true?1:0).compareTo(favorites[a]==true?1:0));
+      return SafeArea(child:ListView(shrinkWrap:true,children:[const ListTile(title:Text('VIP STICKERS',style:TextStyle(color:gold))),if(s.hasError) const Text('تعذر تحميل المفضلة'),for(final k in keys) ListTile(title:Text(k,style:const TextStyle(color:gold,fontSize:25)),onTap:()=>Navigator.pop(ctx,k),trailing:IconButton(icon:Icon(favorites[k]==true?Icons.star:Icons.star_border,color:gold),onPressed:()=>run(()=>ref.set({k:favorites[k]!=true},SetOptions(merge:true))))]));
+    }));
+    if(!mounted || chosen==null || busy || FirebaseAuth.instance.currentUser?.uid!=u.uid)return;
+    setState(()=>busy=true);
+    await run(() async {await db.collection('chatMessages').add({'uid':u.uid,'text':chosen,'createdAt':FieldValue.serverTimestamp(),'hidden':false,if(replyId!=null)'replyTo':replyId});if(mounted)setState(()=>replyId=null);await playTone('send');});
+    if(mounted)setState(()=>busy=false);
+  }
+  Widget stickerBody(String value,bool hidden) => stickers.containsKey(value) ? Container(margin:const EdgeInsets.symmetric(vertical:6),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:wine,border:Border.all(color:gold),borderRadius:BorderRadius.circular(18)),child:Text('${hidden?'[مخفية] ':''}$value',style:const TextStyle(fontSize:28,color:gold,fontWeight:FontWeight.bold))) : Text('${hidden?'[مخفية] ':''}$value');
   bool busy = false;
   final player = AudioPlayer();
   bool soundEnabled = false;
@@ -980,7 +994,7 @@ class _VipChatState extends State<VipChat> {
           }
         }
         return Column(children:[StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatMeta').doc('pin').snapshots(),builder:(c,p){final id=p.data?.data()?['messageId']; if(p.hasError || id is! String)return const SizedBox.shrink(); return ListTile(leading:const Icon(Icons.push_pin,color:gold),title:referencedMessage(id,blocked,'مثبتة'),trailing:admin?IconButton(onPressed:()=>run(()=>db.collection('chatMeta').doc('pin').delete()),icon:const Icon(Icons.close)):null);}),Expanded(child:ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(c,i){final d=docs[i];final a=d.data();final uid=a['uid'] as String;final mine=uid==u.uid;final hidden=a['hidden']==true;
-          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),Text('${hidden?'[مخفية] ':''}${a['text']}'),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
+          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
             if(v=='copy') { await Clipboard.setData(ClipboardData(text:a['text'] as String)); notice('تم النسخ'); }
             if(v=='reply') setState(()=>replyId=d.id);
             if(v=='pin') await run(()=>db.collection('chatMeta').doc('pin').set({'messageId':d.id}));
@@ -998,10 +1012,10 @@ class _VipChatState extends State<VipChat> {
     if(muted) const Text('تم إيقاف إرسال الرسائل') else ...[
       if(replyId!=null) ListTile(title:const Text('الرد على رسالة محددة'),trailing:IconButton(onPressed:()=>setState(()=>replyId=null),icon:const Icon(Icons.close))),
       Wrap(children:['😀','❤️','👏','😂','🌹','🎵','👍'].map((e)=>TextButton(onPressed:(){if(text.text.length+e.length<=500)text.text+=e;},child:Text(e))).toList()),
-      SafeArea(top:false,child:Row(children:[Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
+      SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.8'),actions:[IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.9.1'),actions:[IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
