@@ -1,6 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'dart:convert';
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:record/record.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'news.dart';
@@ -920,6 +923,33 @@ class _VipChatState extends State<VipChat> {
     if(mounted)setState(()=>busy=false);
   }
   Widget stickerBody(String value,bool hidden) => stickers.containsKey(value) ? Container(margin:const EdgeInsets.symmetric(vertical:6),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:wine,border:Border.all(color:gold),borderRadius:BorderRadius.circular(18)),child:Text('${hidden?'[مخفية] ':''}$value',style:const TextStyle(fontSize:28,color:gold,fontWeight:FontWeight.bold))) : Text('${hidden?'[مخفية] ':''}$value');
+  Future<void> voicePicker(User u) async {
+    if (busy) return;
+    setState(()=>busy=true);
+    try {
+      final audio = await showDialog<Uint8List>(context:context,
+        barrierDismissible:false, builder:(_)=>const VipVoiceDraft());
+      if (!mounted || audio==null || FirebaseAuth.instance.currentUser?.uid!=u.uid) return;
+      final ref=db.collection('chatMessages').doc();
+      final batch=db.batch();
+      batch.set(ref,{'uid':u.uid,'text':'🎙️ رسالة صوتية','kind':'voice',
+        'createdAt':FieldValue.serverTimestamp(),'hidden':false,
+        if(replyId!=null)'replyTo':replyId});
+      batch.set(ref.collection('voice').doc('audio'),{'audio':base64Encode(audio)});
+      await batch.commit();
+      if(mounted) {setState(()=>replyId=null); notice('تم إرسال التسجيل');}
+    } catch (_) {notice('تعذر إرسال التسجيل');}
+    finally {if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> playVoice(String id) async {
+    try {
+      final doc=await db.collection('chatMessages').doc(id).collection('voice').doc('audio').get(const GetOptions(source:Source.server));
+      final audio=doc.data()?['audio'];
+      if(!mounted || audio is! String || audio.length>430000)return;
+      await player.stop();
+      await player.play(BytesSource(base64Decode(audio),mimeType:'audio/wav'));
+    } catch (_) {notice('التسجيل غير متاح');}
+  }
   bool busy = false;
   final player = AudioPlayer();
   bool soundEnabled = false;
@@ -959,7 +989,7 @@ class _VipChatState extends State<VipChat> {
         const ListTile(title:Text('الحظر والكتم')),
         StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collection('chatSanctions').snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text(d.data()['mode']=='ban'?'محظور':'مكتوم'),subtitle:Text(d.id),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('إلغاء العقوبة')))])),
         const ListTile(title:Text('البلاغات')),
-        StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collectionGroup('reports').limit(50).snapshots(),builder:(c,s)=>Column(children:[if(s.hasError) const Text('تعذر تحميل البلاغات'),for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:const Text('بلاغ عن رسالة'),subtitle:Text(d.reference.parent.parent?.id ?? ''),onTap:()=>run(() async { final id=d.reference.parent.parent!.id; final msg=await db.collection('chatMessages').doc(id).get(); if(!mounted)return; await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('مراجعة البلاغ'),content:Text(msg.data()?['text'] as String? ?? 'الرسالة غير متاحة'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))])); }))]))
+        StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collectionGroup('reports').limit(50).snapshots(),builder:(c,s)=>Column(children:[if(s.hasError) const Text('تعذر تحميل البلاغات'),for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:const Text('بلاغ عن رسالة'),subtitle:Text(d.reference.parent.parent?.id ?? ''),onTap:()=>run(() async { final id=d.reference.parent.parent!.id; final msg=await db.collection('chatMessages').doc(id).get(); if(!mounted)return; await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('مراجعة البلاغ'),content:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg.data()?['text'] as String? ?? 'الرسالة غير متاحة'),if(msg.data()?['kind']=='voice') TextButton(onPressed:()=>playVoice(id),child:const Text('استماع للتسجيل'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))])); }))]))
       ]
     ]))));
   }
@@ -994,7 +1024,7 @@ class _VipChatState extends State<VipChat> {
           }
         }
         return Column(children:[StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatMeta').doc('pin').snapshots(),builder:(c,p){final id=p.data?.data()?['messageId']; if(p.hasError || id is! String)return const SizedBox.shrink(); return ListTile(leading:const Icon(Icons.push_pin,color:gold),title:referencedMessage(id,blocked,'مثبتة'),trailing:admin?IconButton(onPressed:()=>run(()=>db.collection('chatMeta').doc('pin').delete()),icon:const Icon(Icons.close)):null);}),Expanded(child:ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(c,i){final d=docs[i];final a=d.data();final uid=a['uid'] as String;final mine=uid==u.uid;final hidden=a['hidden']==true;
-          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
+          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),if(a['kind']=='voice') ...[Text(hidden?'[مخفية] رسالة صوتية':'رسالة صوتية'),TextButton.icon(onPressed:()=>playVoice(d.id),icon:const Icon(Icons.play_arrow),label:const Text('استماع')),TextButton(onPressed:()=>player.stop(),child:const Text('إيقاف'))] else stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
             if(v=='copy') { await Clipboard.setData(ClipboardData(text:a['text'] as String)); notice('تم النسخ'); }
             if(v=='reply') setState(()=>replyId=d.id);
             if(v=='pin') await run(()=>db.collection('chatMeta').doc('pin').set({'messageId':d.id}));
@@ -1003,7 +1033,7 @@ class _VipChatState extends State<VipChat> {
             if(v=='report') await run(() async {await db.collection('chatReports').doc(d.id).collection('reports').doc(u.uid).set({'createdAt':FieldValue.serverTimestamp()});});
             if(v=='block') await run(()=>blocks(u).doc(uid).set({'blocked':true}));
             if(v=='hide') await run(()=>d.reference.update({'hidden':!hidden}));
-            if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(()=>d.reference.delete());
+            if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(() async {final batch=db.batch(); if(a['kind']=='voice')batch.delete(d.reference.collection('voice').doc('audio'));batch.delete(d.reference);await batch.commit();});
             if((v=='ban'||v=='mute') && await confirm('تأكيد العقوبة؟')) await run(()=>db.collection('chatSanctions').doc(uid).set({'mode':v}));
           },itemBuilder:(_)=>[const PopupMenuItem(value:'copy',child:Text('نسخ')),if(!hidden && !muted)...[const PopupMenuItem(value:'reply',child:Text('رد')),for(final e in ['❤️','👍','😂','👏']) PopupMenuItem(value:'react:$e',child:Text(e)),const PopupMenuItem(value:'unreact',child:Text('إزالة التفاعل'))],if(admin && !hidden) const PopupMenuItem(value:'pin',child:Text('تثبيت')),if(!mine) ...[const PopupMenuItem(value:'report',child:Text('إبلاغ')),const PopupMenuItem(value:'block',child:Text('بلوك شخصي'))],if(admin)...[PopupMenuItem(value:'hide',child:Text(hidden?'إظهار للجميع':'إخفاء عن الجميع')),const PopupMenuItem(value:'delete',child:Text('حذف للجميع')),if(!mine)...[const PopupMenuItem(value:'ban',child:Text('حظر العضو')),const PopupMenuItem(value:'mute',child:Text('كتم العضو'))]]])));
         }))]);
@@ -1012,10 +1042,10 @@ class _VipChatState extends State<VipChat> {
     if(muted) const Text('تم إيقاف إرسال الرسائل') else ...[
       if(replyId!=null) ListTile(title:const Text('الرد على رسالة محددة'),trailing:IconButton(onPressed:()=>setState(()=>replyId=null),icon:const Icon(Icons.close))),
       Wrap(children:['😀','❤️','👏','😂','🌹','🎵','👍'].map((e)=>TextButton(onPressed:(){if(text.text.length+e.length<=500)text.text+=e;},child:Text(e))).toList()),
-      SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
+      SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),IconButton(onPressed:busy?null:()=>voicePicker(u),icon:const Icon(Icons.mic,color:gold),tooltip:'تسجيل صوتي'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.9.1'),actions:[IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.9.2'),actions:[IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
@@ -1034,6 +1064,69 @@ class _VipChatState extends State<VipChat> {
       });
     });
   }));
+}
+
+class VipVoiceDraft extends StatefulWidget {
+  const VipVoiceDraft({super.key});
+  @override State<VipVoiceDraft> createState()=>_VipVoiceDraftState();
+}
+class _VipVoiceDraftState extends State<VipVoiceDraft> {
+  final recorder=AudioRecorder();
+  final preview=AudioPlayer();
+  final buffer=BytesBuilder(copy:true);
+  StreamSubscription<Uint8List>? subscription;
+  Timer? timer;
+  Uint8List? wav;
+  bool recording=false, working=false;
+  String status='سجّل صوتك فقط. لا تذكر معلومات شخصية. يمكن للأعضاء حفظ التسجيل.';
+  Future<void> start() async {
+    if(working || recording)return;
+    setState(()=>working=true);
+    try {
+      if(!await recorder.hasPermission()) throw Exception('permission');
+      buffer.clear();
+      final stream=await recorder.startStream(const RecordConfig(encoder:AudioEncoder.pcm16bits,sampleRate:16000,numChannels:1));
+      if(!mounted){await recorder.stop();return;}
+      subscription=stream.listen((chunk){
+        final remaining=320000-buffer.length;
+        if(remaining>0)buffer.add(chunk.length<=remaining?chunk:chunk.sublist(0,remaining));
+      });
+      setState((){recording=true;wav=null;status='جاري التسجيل (10 ثوانٍ كحد أقصى)';});
+      timer=Timer(const Duration(seconds:10),()=>stop());
+    } catch (_) {if(mounted)setState(()=>status='تعذر التسجيل أو إذن الميكروفون');}
+    finally {if(mounted)setState(()=>working=false);}
+  }
+  Future<void> stop() async {
+    if(!recording || working)return;
+    timer?.cancel();
+    setState(()=>working=true);
+    try {
+      await recorder.stop();
+      await subscription?.cancel();
+      final pcm=buffer.takeBytes();
+      final n=pcm.length-(pcm.length%2);
+      if(n==0)throw Exception('empty');
+      final header=ByteData(44);
+      void tag(int offset,String value){for(var i=0;i<value.length;i++){header.setUint8(offset+i,value.codeUnitAt(i));}}
+      tag(0,'RIFF');header.setUint32(4,36+n,Endian.little);tag(8,'WAVE');tag(12,'fmt ');
+      header.setUint32(16,16,Endian.little);header.setUint16(20,1,Endian.little);
+      header.setUint16(22,1,Endian.little);header.setUint32(24,16000,Endian.little);
+      header.setUint32(28,32000,Endian.little);header.setUint16(32,2,Endian.little);
+      header.setUint16(34,16,Endian.little);tag(36,'data');header.setUint32(40,n,Endian.little);
+      if(mounted)setState((){wav=Uint8List.fromList([...header.buffer.asUint8List(),...pcm.take(n)]);status='استمع قبل الإرسال';});
+    } catch (_) {if(mounted)setState(()=>status='تعذر تجهيز التسجيل');}
+    finally {if(mounted)setState((){recording=false;working=false;});}
+  }
+  @override void dispose(){timer?.cancel();subscription?.cancel();recorder.dispose();preview.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>PopScope(canPop:!recording&&!working,child:AlertDialog(
+    title:const Text('VIP VOICE'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+      Text(status),
+      if(wav==null) TextButton.icon(onPressed:working?null:recording?stop:start,icon:Icon(recording?Icons.stop:Icons.mic),label:Text(recording?'إيقاف':'تسجيل')),
+      if(wav!=null) TextButton.icon(onPressed:() async {try{await preview.stop();await preview.play(BytesSource(wav!,mimeType:'audio/wav'));}catch(_){if(mounted)setState(()=>status='تعذر تشغيل المعاينة');}},icon:const Icon(Icons.play_arrow),label:const Text('معاينة')),
+    ]),actions:[
+      TextButton(onPressed:working?null:() async {if(recording)await stop();if(context.mounted)Navigator.pop(context);},child:const Text('إلغاء')),
+      FilledButton(onPressed:working||wav==null?null:()=>Navigator.pop(context,wav),child:const Text('إرسال'))
+    ]));
 }
 
 DocumentReference<Map<String,dynamic>> chatProfile(String uid) =>
