@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:audioplayers/audioplayers.dart' hide Source;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:convert';
 import 'dart:async';
 import 'dart:typed_data';
@@ -508,6 +509,7 @@ class _AccountPageState extends State<AccountPage> {
   bool register = false;
   bool busy = false;
   bool hidePassword = true;
+  bool rememberMe = false;
   String message = '';
 
   @override
@@ -533,7 +535,11 @@ class _AccountPageState extends State<AccountPage> {
     } on FirebaseAuthException catch (e) {
       if (mounted) {
         setState(() {
-          message = e.code == 'weak-password'
+          message = e.code == 'network-request-failed'
+              ? 'تعذر الاتصال بالإنترنت. تحقق من الشبكة.'
+              : e.code == 'invalid-credential' || e.code == 'wrong-password' || e.code == 'user-not-found'
+                  ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
+                  : e.code == 'weak-password'
               ? 'اختر كلمة مرور أقوى.'
               : e.code == 'invalid-email'
                   ? 'البريد الإلكتروني غير صالح.'
@@ -565,6 +571,9 @@ class _AccountPageState extends State<AccountPage> {
 
     perform(() async {
       final auth = FirebaseAuth.instance;
+      if (kIsWeb) {
+        await auth.setPersistence(rememberMe ? Persistence.LOCAL : Persistence.SESSION);
+      }
 
       if (register) {
         final result =
@@ -585,7 +594,8 @@ class _AccountPageState extends State<AccountPage> {
         );
       }
 
-      if (mounted) password.clear();
+      TextInput.finishAutofillContext(shouldSave: true);
+      if (mounted) { password.clear(); setState(() => hidePassword = true); }
     });
   }
 
@@ -724,6 +734,7 @@ class _AccountPageState extends State<AccountPage> {
                   child: const Text('تسجيل الخروج'),
                 ),
               ] else ...[
+                AutofillGroup(onDisposeAction: AutofillContextAction.cancel, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (register) ...[
                   TextField(
                     controller: username,
@@ -736,6 +747,8 @@ class _AccountPageState extends State<AccountPage> {
                 ],
                 TextField(
                   controller: email,
+                  autofillHints: const [AutofillHints.username, AutofillHints.email],
+                  autocorrect: false,
                   keyboardType: TextInputType.emailAddress,
                   decoration: decoration(
                     'البريد الإلكتروني',
@@ -745,6 +758,9 @@ class _AccountPageState extends State<AccountPage> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: password,
+                  autofillHints: [register ? AutofillHints.newPassword : AutofillHints.password],
+                  autocorrect: false,
+                  enableSuggestions: false,
                   obscureText: hidePassword,
                   decoration: decoration(
                     'كلمة المرور',
@@ -761,6 +777,12 @@ class _AccountPageState extends State<AccountPage> {
                       ),
                     ),
                   ),
+                ),
+                if (kIsWeb) CheckboxListTile(
+                  value: rememberMe,
+                  onChanged: busy ? null : (v) => setState(() => rememberMe = v ?? false),
+                  title: const Text("تذكّر تسجيل دخولي – Remember Me"),
+                  subtitle: const Text("على جهازك الشخصي فقط"),
                 ),
                 const SizedBox(height: 22),
                 FilledButton(
@@ -783,6 +805,7 @@ class _AccountPageState extends State<AccountPage> {
                             register = !register;
                             message = '';
                             password.clear();
+                            hidePassword = true;
                           }),
                   child: Text(
                     register
@@ -794,6 +817,7 @@ class _AccountPageState extends State<AccountPage> {
                   onPressed: busy ? null : resetPassword,
                   child: const Text('نسيت كلمة المرور؟'),
                 ),
+                ])),
               ],
               if (busy) const LinearProgressIndicator(),
               const SizedBox(height: 12),
@@ -1045,7 +1069,7 @@ class _VipChatState extends State<VipChat> {
       SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),IconButton(onPressed:busy?null:()=>voicePicker(u),icon:const Icon(Icons.mic,color:gold),tooltip:'تسجيل صوتي'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.9.2'),actions:[IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.9.2.1'),actions:[IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
