@@ -1,0 +1,39 @@
+name: MA Production Web Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Prepare project
+        run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+
+      - name: Build Web App
+        run: flutter build web --release
+
+      - name: Upload Web ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: MA_Production_Web
+          path: build/web/
+          retention-days: 7
