@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:audioplayers/audioplayers.dart' hide Source;
 import 'dart:convert';
 import 'dart:async';
 import 'dart:typed_data';
