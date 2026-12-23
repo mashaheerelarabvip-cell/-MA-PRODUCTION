@@ -1282,7 +1282,7 @@ class _VipCallPageState extends State<VipCallPage> {
   Future<void> syncRing() async {
     final d=data; final t=d?['createdAt'];
     final incoming=!closed && !busy && session==null && d?['state']=='ringing' && d?['callee']==widget.uid && t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
-    final id=incoming && ringEnabled ? d?['session'] as String? : null;
+    final id = (incoming && ringEnabled && d != null) ? (d['session'] as String?) : null;
     if(id==ringingSession)return;
     ringingSession=id;
     try {await ringPlayer.stop(); if(id!=null && !closed && ringingSession==id){await ringPlayer.setReleaseMode(ReleaseMode.loop); if(!closed && ringingSession==id) await ringPlayer.play(BytesSource(base64Decode(vipTones['vip']!),mimeType:'audio/wav'));}} catch(_) {}
