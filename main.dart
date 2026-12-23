@@ -235,39 +235,38 @@ class _ShellState extends State<Shell> {
     crossAxisSpacing: 10, mainAxisSpacing: 10,
     children: sections.entries.map((e) => jewel(e.value, e.key, () => detail(e.key))).toList());
 
+  Widget shortcut(IconData icon, String label, VoidCallback tap) => Expanded(child: InkWell(
+    onTap: tap, borderRadius: BorderRadius.circular(16), child: Padding(padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Column(children: [Container(width: 46, height: 46, decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(15), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+      colors: [Color(0xff80502e), Color(0xff451322), Color(0xff180b13)]),
+      border: Border.all(color: gold.withOpacity(.7)), boxShadow: const [BoxShadow(color: Color(0x55ed3455), blurRadius: 12)]),
+      child: Icon(icon, color: gold, size: 23)), const SizedBox(height: 5), Text(label, textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 10, color: Colors.white70))]))));
+
   Widget home() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: gold.withOpacity(.75)),
-      boxShadow: [BoxShadow(color: const Color(0xffe02648).withOpacity(.25), blurRadius: 24)]),
-      child: ClipRRect(borderRadius: BorderRadius.circular(23), child: Stack(children: [
-        AspectRatio(aspectRatio: 1.55, child: Image.asset('assets/cover.png', fit: BoxFit.contain, alignment: Alignment.center)),
-        Positioned(bottom: 0, left: 0, right: 0, child: Container(padding: const EdgeInsets.symmetric(vertical: 8),
-          color: const Color(0xdd10070c), child: const Text('MA PRODUCTION  •  AURORA LUXURY',
-          textAlign: TextAlign.center, style: TextStyle(color: gold, fontSize: 11, letterSpacing: 1.5))))]))),
-    const SizedBox(height: 12),
-    StreamBuilder<User?>(stream: FirebaseAuth.instance.userChanges(), builder: (context, snapshot) {
-      final user = snapshot.data;
-      return panel(Row(children: [const Icon(Icons.account_circle, color: gold, size: 36), const SizedBox(width: 10),
-        Expanded(child: Text(user == null ? 'أهلاً بك في عالم VIP' : 'أهلاً ${user.displayName ?? "بك"}', maxLines: 2)),
-        TextButton(onPressed: openAccount, child: Text(user == null ? 'دخول' : 'حسابي', style: const TextStyle(color: gold))) ])); }),
-    sectionTitle('اكتشف عالم VIP', 'من كل البلدان... إنسانية واحدة'),
-    GridView.count(crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 1.02, crossAxisSpacing: 8, mainAxisSpacing: 8, children: [
-      jewel(Icons.chat_bubble_outline, 'المحادثات', () => detail('المحادثات Chat')),
-      jewel(Icons.newspaper, 'الأخبار', () => detail('الدعم الإعلامي')),
-      jewel(Icons.star_outline, 'النجوم', () => setState(() => tab = 1)),
-      jewel(Icons.live_tv, 'اللايف', () => setState(() => tab = 2)),
-      jewel(Icons.event, 'الجولات والحفلات', () => setState(() => tab = 2)),
-      jewel(Icons.workspace_premium, 'عضوية VIP', () => setState(() => tab = 4))]),
-    sectionTitle('على المسرح', 'VIP LIVE • عرض توضيحي'),
-    panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Icon(Icons.theater_comedy, color: gold, size: 52),
-      heading('مهرجان الفن والسلام'), const Text('البث والرعاية قيد التطوير'),
-      Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        action(follow ? 'تتابع' : 'متابعة', () => setState(() => follow = !follow)),
-        IconButton(onPressed: () => setState(() => like = !like), icon: Icon(like ? Icons.favorite : Icons.favorite_border, color: gold)),
-        Text(like ? '1' : '0'), TextButton(onPressed: () => setState(() => tab = 2), child: const Text('التفاصيل'))])])),
-    sectionTitle('خدماتنا', 'MA PRODUCTION'), tiles(),
+    Stack(children: [
+      SizedBox(width: double.infinity, child: Image.asset('assets/cover.png', fit: BoxFit.fitWidth)),
+      Positioned.fill(child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+        begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [const Color(0x330b0509), Colors.transparent, const Color(0xff10070c)], stops: const [0,.67,1]))))),
+      Positioned(bottom: 8, left: 12, right: 12, child: Row(children: [
+        const Expanded(child: Text('من كل البلدان... إنسانية واحدة', style: TextStyle(color: gold, fontSize: 13, fontWeight: FontWeight.bold))),
+        Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4), decoration: BoxDecoration(border: Border.all(color: gold), borderRadius: BorderRadius.circular(20), color: ink), child: const Text('VIP', style: TextStyle(color: gold, fontSize: 10))) ]))]),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [shortcut(Icons.chat_bubble_outline,'المحادثات',()=>detail('المحادثات Chat')), shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')), shortcut(Icons.star_outline,'النجوم',()=>setState(()=>tab=1)), shortcut(Icons.live_tv,'اللايف',()=>setState(()=>tab=2)), shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)), shortcut(Icons.workspace_premium,'VIP',()=>setState(()=>tab=4))]),
+      const SizedBox(height: 12),
+      Row(children: [const Icon(Icons.auto_awesome,color:gold,size:19), const SizedBox(width:6), const Expanded(child: Text('على المسرح',style:TextStyle(color:gold,fontSize:19,fontWeight:FontWeight.bold))), TextButton(onPressed:()=>setState(()=>tab=2),child:const Text('عرض الكل'))]),
+      InkWell(onTap:()=>setState(()=>tab=2), borderRadius:BorderRadius.circular(18), child: Container(height:120, decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),border:Border.all(color:gold.withOpacity(.6))), child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
+        Image.asset('assets/cover.png',fit:BoxFit.cover,alignment:Alignment.bottomCenter), const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(colors:[Color(0x3310070c),Color(0xf510070c)]))),
+        const Positioned(right:12,top:12,bottom:12,left:58,child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[Text('VIP LIVE  •  عرض توضيحي',style:TextStyle(color:gold,fontSize:11)),Text('مهرجان الفن والسلام',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('الرعاية والبث قيد التطوير',style:TextStyle(fontSize:11,color:Colors.white70))])),
+        const Positioned(left:12,top:43,child:Icon(Icons.play_circle_outline,color:gold,size:36))])))),
+      Row(children:[const Expanded(child:Text('عالم النجوم',style:TextStyle(color:gold,fontSize:19,fontWeight:FontWeight.bold))),TextButton(onPressed:()=>setState(()=>tab=1),child:const Text('عرض الكل'))]),
+      Row(children:[for(final item in ['غناء','إعلام','موسيقى','تمثيل']) Expanded(child:InkWell(onTap:()=>setState(()=>tab=1),child:Column(children:[Container(padding:const EdgeInsets.all(3),decoration:BoxDecoration(shape:BoxShape.circle,border:Border.all(color:gold),boxShadow:const [BoxShadow(color:Color(0x66ad2345),blurRadius:12)]),child:const CircleAvatar(radius:23,backgroundColor:Color(0xff35101d),child:Icon(Icons.person_outline,color:gold))),const SizedBox(height:4),Text(item,style:const TextStyle(fontSize:11)),const Text('نموذج',style:TextStyle(fontSize:9,color:Colors.white54))])))]),
+      const SizedBox(height:14),
+      InkWell(onTap:()=>setState(()=>tab=2),child:panel(const Row(children:[Icon(Icons.calendar_month,color:gold,size:30),SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('الجولات والحفلات',style:TextStyle(color:gold,fontWeight:FontWeight.bold)),Text('المواعيد والرعاة بعد الاعتماد الرسمي',style:TextStyle(fontSize:11))])),Icon(Icons.chevron_left,color:gold)]))),
+      sectionTitle('خدماتنا','MA PRODUCTION'),tiles(),
+      const Center(child:Text('AURORA LUXURY • V2.0.2 تجريبي',style:TextStyle(fontSize:10,color:Colors.white54)))
+    ]))
   ]);
 
   Widget stars() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -354,8 +353,8 @@ class _ShellState extends State<Shell> {
             children: [
               Image.asset(
                 'assets/logo.png',
-                height: 48,
-                width: 48,
+                height: 38,
+                width: 38,
               ),
               const SizedBox(width: 10),
               const Expanded(
@@ -370,46 +369,16 @@ class _ShellState extends State<Shell> {
             ],
           ),
         ),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(12),
-            children: [
-              const Text(
-                'AURORA LUXURY • V2.0.1 تجريبي',
-                style: TextStyle(color: Colors.white54),
-              ),
-              const SizedBox(height: 10),
-              [home, stars, live, tiles, membership][tab](),
-            ],
-          ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (i) =>
-              setState(() => tab = i),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              label: 'الرئيسية',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.star_outline),
-              label: 'النجوم',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.live_tv),
-              label: 'لايف',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.apps),
-              label: 'الخدمات',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.workspace_premium),
-              label: 'VIP',
-            ),
-          ],
-        ),
+        body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff481020),Color(0xff10070c),Color(0xff090609)])), child: SafeArea(
+          child: ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?0:12), children: [
+            if(tab!=0) const Text('AURORA LUXURY • V2.0.2 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+            [home,stars,live,tiles,membership][tab](),
+          ]))),
+        bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff32101e),Color(0xff10070c)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Row(children:[
+          for(var i=0;i<5;i++) Expanded(child:InkWell(onTap:()=>setState(()=>tab=i),borderRadius:BorderRadius.circular(15),child:Column(mainAxisSize:MainAxisSize.min,children:[
+            Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),gradient:tab==i?const LinearGradient(colors:[Color(0xffa52340),Color(0xff4b1325)]):null,border:tab==i?Border.all(color:gold.withOpacity(.65)):null),child:Icon([Icons.home_outlined,Icons.star_outline,Icons.live_tv,Icons.apps,Icons.workspace_premium][i],color:tab==i?gold:Colors.white70,size:23)),
+            const SizedBox(height:3),Text(['الرئيسية','النجوم','لايف','الخدمات','VIP'][i],style:TextStyle(fontSize:10,color:tab==i?gold:Colors.white70))])))
+        ]))),
       );
 }
 
