@@ -211,173 +211,86 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  Widget tiles() => GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        childAspectRatio: 1.45,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-        children: sections.entries
-            .map(
-              (e) => InkWell(
-                onTap: () => detail(e.key),
-                child: panel(
-                  Column(
-                    mainAxisAlignment:
-                        MainAxisAlignment.center,
-                    children: [
-                      Icon(e.value, color: gold, size: 32),
-                      const SizedBox(height: 5),
-                      Text(
-                        e.key,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            )
-            .toList(),
-      );
+  Widget jewel(IconData icon, String label, VoidCallback tap) => InkWell(
+    borderRadius: BorderRadius.circular(18), onTap: tap,
+    child: Container(padding: const EdgeInsets.all(9), decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(18),
+      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+        colors: [Color(0xff5a1929), Color(0xff211018), Color(0xff10070c)]),
+      border: Border.all(color: gold.withOpacity(.48)),
+      boxShadow: [BoxShadow(color: const Color(0xffb21b3c).withOpacity(.22), blurRadius: 12)]),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(shape: BoxShape.circle,
+          gradient: const RadialGradient(colors: [Color(0xff754329), Color(0xff30101a)]),
+          border: Border.all(color: gold.withOpacity(.55))), child: Icon(icon, color: gold, size: 25)),
+        const SizedBox(height: 6), Flexible(child: Text(label, textAlign: TextAlign.center,
+          maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white))) ])));
 
-  Widget home() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Image.asset(
-              'assets/cover.png',
-              height: 310,
-              fit: BoxFit.cover,
-            ),
-          ),
-          const SizedBox(height: 12),
-          heading('من كل البلدان... إنسانية واحدة'),
-          StreamBuilder<User?>(
-            stream: FirebaseAuth.instance.userChanges(),
-            builder: (context, snapshot) {
-              final user = snapshot.data;
-              return panel(
-                Column(
-                  children: [
-                    const Icon(
-                      Icons.account_circle,
-                      size: 45,
-                      color: gold,
-                    ),
-                    Text(
-                      user == null
-                          ? 'انضم إلى مشاهير العرب VIP'
-                          : 'أهلاً ${user.displayName ?? "بك"}',
-                    ),
-                    action(
-                      user == null
-                          ? 'تسجيل الدخول / إنشاء حساب'
-                          : 'حسابي',
-                      openAccount,
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          action(
-            'أخبار الموقع الرسمي',
-            () => detail('الدعم الإعلامي'),
-          ),
-          panel(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                heading('VIP LIVE'),
-                const Text(
-                  'مهرجان الفن والسلام — عرض توضيحي',
-                ),
-                Row(
-                  children: [
-                    action(
-                      follow ? 'تتابع' : 'متابعة',
-                      () => setState(() => follow = !follow),
-                    ),
-                    IconButton(
-                      onPressed: () =>
-                          setState(() => like = !like),
-                      icon: Icon(
-                        like
-                            ? Icons.favorite
-                            : Icons.favorite_border,
-                        color: gold,
-                      ),
-                    ),
-                    Text(like ? '1' : '0'),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: () => setState(() => tab = 2),
-                      child: const Text('الحفلات'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          tiles(),
-        ],
-      );
+  Widget sectionTitle(String title, String subtitle) => Padding(
+    padding: const EdgeInsets.only(top: 20, bottom: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+      children: [heading(title), Text(subtitle, style: const TextStyle(color: Colors.white60, fontSize: 12))]));
 
-  Widget stars() => Column(
-        children: [
-          heading('عالم النجوم'),
-          const Text('ملفات افتراضية للمعاينة'),
-          for (final role in [
-            'فنان غنائي',
-            'إعلامي',
-            'موسيقي',
-            'ممثل',
-          ])
-            panel(
-              ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.person),
-                ),
-                title: Text(role),
-                subtitle: const Text('ملف فني نموذجي'),
-                trailing: const Icon(
-                  Icons.star_border,
-                  color: gold,
-                ),
-              ),
-            ),
-        ],
-      );
+  Widget tiles() => GridView.count(crossAxisCount: 2, shrinkWrap: true,
+    physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.45,
+    crossAxisSpacing: 10, mainAxisSpacing: 10,
+    children: sections.entries.map((e) => jewel(e.value, e.key, () => detail(e.key))).toList());
 
-  Widget live() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          heading('VIP LIVE'),
-          panel(
-            Column(
-              children: [
-                const Icon(
-                  Icons.play_circle_outline,
-                  size: 100,
-                  color: gold,
-                ),
-                heading('ليلة مع النجوم'),
-                const Text('البث المباشر غير مفعل بعد'),
-                const Text('تذكرة مقترحة: 10 دولار'),
-                action(
-                  booked
-                      ? 'تم الحجز التجريبي'
-                      : 'حجز تجريبي',
-                  () => setState(() => booked = true),
-                ),
-                const Text('لا يوجد بث أو دفع فعلي.'),
-              ],
-            ),
-          ),
-        ],
-      );
+  Widget home() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: gold.withOpacity(.75)),
+      boxShadow: [BoxShadow(color: const Color(0xffe02648).withOpacity(.25), blurRadius: 24)]),
+      child: ClipRRect(borderRadius: BorderRadius.circular(23), child: Stack(children: [
+        AspectRatio(aspectRatio: 1.55, child: Image.asset('assets/cover.png', fit: BoxFit.contain, alignment: Alignment.center)),
+        Positioned(bottom: 0, left: 0, right: 0, child: Container(padding: const EdgeInsets.symmetric(vertical: 8),
+          color: const Color(0xdd10070c), child: const Text('MA PRODUCTION  •  AURORA LUXURY',
+          textAlign: TextAlign.center, style: TextStyle(color: gold, fontSize: 11, letterSpacing: 1.5))))]))),
+    const SizedBox(height: 12),
+    StreamBuilder<User?>(stream: FirebaseAuth.instance.userChanges(), builder: (context, snapshot) {
+      final user = snapshot.data;
+      return panel(Row(children: [const Icon(Icons.account_circle, color: gold, size: 36), const SizedBox(width: 10),
+        Expanded(child: Text(user == null ? 'أهلاً بك في عالم VIP' : 'أهلاً ${user.displayName ?? "بك"}', maxLines: 2)),
+        TextButton(onPressed: openAccount, child: Text(user == null ? 'دخول' : 'حسابي', style: const TextStyle(color: gold))) ])); }),
+    sectionTitle('اكتشف عالم VIP', 'من كل البلدان... إنسانية واحدة'),
+    GridView.count(crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+      childAspectRatio: 1.02, crossAxisSpacing: 8, mainAxisSpacing: 8, children: [
+      jewel(Icons.chat_bubble_outline, 'المحادثات', () => detail('المحادثات Chat')),
+      jewel(Icons.newspaper, 'الأخبار', () => detail('الدعم الإعلامي')),
+      jewel(Icons.star_outline, 'النجوم', () => setState(() => tab = 1)),
+      jewel(Icons.live_tv, 'اللايف', () => setState(() => tab = 2)),
+      jewel(Icons.event, 'الجولات والحفلات', () => setState(() => tab = 2)),
+      jewel(Icons.workspace_premium, 'عضوية VIP', () => setState(() => tab = 4))]),
+    sectionTitle('على المسرح', 'VIP LIVE • عرض توضيحي'),
+    panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Icon(Icons.theater_comedy, color: gold, size: 52),
+      heading('مهرجان الفن والسلام'), const Text('البث والرعاية قيد التطوير'),
+      Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        action(follow ? 'تتابع' : 'متابعة', () => setState(() => follow = !follow)),
+        IconButton(onPressed: () => setState(() => like = !like), icon: Icon(like ? Icons.favorite : Icons.favorite_border, color: gold)),
+        Text(like ? '1' : '0'), TextButton(onPressed: () => setState(() => tab = 2), child: const Text('التفاصيل'))])])),
+    sectionTitle('خدماتنا', 'MA PRODUCTION'), tiles(),
+  ]);
+
+  Widget stars() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    sectionTitle('عالم النجوم', 'ملفات افتراضية للمعاينة'),
+    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+      childAspectRatio: .95, crossAxisSpacing: 10, mainAxisSpacing: 10, children: [
+      for (final role in ['فنان غنائي', 'إعلامي', 'موسيقي', 'ممثل'])
+        panel(Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Container(padding: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: gold, width: 2)),
+            child: const CircleAvatar(radius: 27, backgroundColor: Color(0xff39101e), child: Icon(Icons.person, color: gold, size: 32))),
+          const SizedBox(height: 8), Text(role, style: const TextStyle(color: gold, fontWeight: FontWeight.bold)),
+          const Text('ملف نموذجي', style: TextStyle(fontSize: 11, color: Colors.white60))]))])]);
+
+  Widget live() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    sectionTitle('VIP LIVE & TOURS', 'الحفلات والجولات الفنية'),
+    panel(Column(children: [const Icon(Icons.play_circle_outline, size: 72, color: gold), heading('ليلة مع النجوم'),
+      const Text('عرض توضيحي • البث غير مفعل'), const SizedBox(height: 10),
+      action(booked ? 'تم الحجز التجريبي' : 'حجز تجريبي', () => setState(() => booked = true)),
+      const Text('لا يوجد بث أو دفع فعلي.') ])),
+    panel(Column(children: [const Icon(Icons.handshake_outlined, color: gold, size: 36), heading('الرعاة الرسميون'),
+      const Text('مساحة مخصصة لشعار راعي البث بعد اعتماد الرعاية رسمياً.', textAlign: TextAlign.center)])),
+    panel(Column(children: [const Icon(Icons.calendar_month, color: gold, size: 36), heading('الجولات القادمة'),
+      const Text('لم تُعلن مواعيد مؤكدة بعد.')]))]);
 
   Widget membership() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -426,7 +339,7 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          backgroundColor: ink,
+          backgroundColor: const Color(0xff250b14),
           actions: [
             IconButton(
               icon: const Icon(
@@ -459,10 +372,10 @@ class _ShellState extends State<Shell> {
         ),
         body: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(12),
             children: [
               const Text(
-                'AURORA RED • V2.0 تجريبي',
+                'AURORA LUXURY • V2.0.1 تجريبي',
                 style: TextStyle(color: Colors.white54),
               ),
               const SizedBox(height: 10),
