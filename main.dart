@@ -50,7 +50,8 @@ class VIP extends StatelessWidget {
       localizationsDelegates:
           GlobalMaterialLocalizations.delegates,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: ink,
+        scaffoldBackgroundColor: const Color(0xff101116),
+        navigationBarTheme: const NavigationBarThemeData(backgroundColor:Color(0xff171820),indicatorColor:Color(0xff493d29)),
         colorScheme: const ColorScheme.dark(
           primary: gold,
           secondary: gold,
@@ -934,6 +935,20 @@ class _VipChatState extends State<VipChat> {
   final text = TextEditingController();
   final db = FirebaseFirestore.instance;
   String? replyId;
+  int chatTheme = 0;
+  static const palettes = <List<Color>>[
+    [Color(0xff101116), Color(0xff272932), Color(0xff65512b)],
+    [Color(0xff101528), Color(0xff252d49), Color(0xff5143a0)],
+    [Color(0xff09201e), Color(0xff173733), Color(0xff21665c)],
+    [Color(0xff24101d), Color(0xff392536), Color(0xff793653)],
+  ];
+  void themePicker() {
+    showModalBottomSheet<void>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      const ListTile(title:Text('VIP THEMES'),subtitle:Text('اختر مظهر المحادثة')),
+      for(var i=0;i<palettes.length;i++) ListTile(leading:CircleAvatar(backgroundColor:palettes[i][2]),title:Text(['Midnight Gold','Neon Violet','Emerald Glass','Rose Cinema'][i]),trailing:chatTheme==i?const Icon(Icons.check,color:gold):null,onTap:(){setState(()=>chatTheme=i);Navigator.pop(ctx);}),
+    ])));
+  }
+
   static const stickers = <String, String>{'👑 VIP':'👑 VIP','⭐ نجم':'⭐ نجم','🏆 مبروك':'🏆 مبروك','🌹 تحية':'🌹 تحية','👏 برافو':'👏 برافو','🕊️ سلام':'🕊️ سلام'};
   Future<void> stickerPicker(User u) async {
     final ref = db.collection('chatStickerFavorites').doc(u.uid);
@@ -1049,7 +1064,7 @@ class _VipChatState extends State<VipChat> {
           }
         }
         return Column(children:[StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatMeta').doc('pin').snapshots(),builder:(c,p){final id=p.data?.data()?['messageId']; if(p.hasError || id is! String)return const SizedBox.shrink(); return ListTile(leading:const Icon(Icons.push_pin,color:gold),title:referencedMessage(id,blocked,'مثبتة'),trailing:admin?IconButton(onPressed:()=>run(()=>db.collection('chatMeta').doc('pin').delete()),icon:const Icon(Icons.close)):null);}),Expanded(child:ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(c,i){final d=docs[i];final a=d.data();final uid=a['uid'] as String;final mine=uid==u.uid;final hidden=a['hidden']==true;
-          return Card(color:mine?wine:const Color(0xff28131c),child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),if(a['kind']=='voice') ...[Text(hidden?'[مخفية] رسالة صوتية':'رسالة صوتية'),TextButton.icon(onPressed:()=>playVoice(d.id),icon:const Icon(Icons.play_arrow),label:const Text('استماع')),TextButton(onPressed:()=>player.stop(),child:const Text('إيقاف'))] else stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
+          return Align(alignment:mine?AlignmentDirectional.centerEnd:AlignmentDirectional.centerStart,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.88),child:Card(elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22)),color:palettes[chatTheme][mine?2:1],child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),if(a['kind']=='voice') ...[Text(hidden?'[مخفية] رسالة صوتية':'رسالة صوتية'),TextButton.icon(onPressed:()=>playVoice(d.id),icon:const Icon(Icons.play_arrow),label:const Text('استماع')),TextButton(onPressed:()=>player.stop(),child:const Text('إيقاف'))] else stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
             if(v=='copy') { await Clipboard.setData(ClipboardData(text:a['text'] as String)); notice('تم النسخ'); }
             if(v=='reply') setState(()=>replyId=d.id);
             if(v=='pin') await run(()=>db.collection('chatMeta').doc('pin').set({'messageId':d.id}));
@@ -1060,7 +1075,7 @@ class _VipChatState extends State<VipChat> {
             if(v=='hide') await run(()=>d.reference.update({'hidden':!hidden}));
             if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(() async {final batch=db.batch(); if(a['kind']=='voice')batch.delete(d.reference.collection('voice').doc('audio'));batch.delete(d.reference);await batch.commit();});
             if((v=='ban'||v=='mute') && await confirm('تأكيد العقوبة؟')) await run(()=>db.collection('chatSanctions').doc(uid).set({'mode':v}));
-          },itemBuilder:(_)=>[const PopupMenuItem(value:'copy',child:Text('نسخ')),if(!hidden && !muted)...[const PopupMenuItem(value:'reply',child:Text('رد')),for(final e in ['❤️','👍','😂','👏']) PopupMenuItem(value:'react:$e',child:Text(e)),const PopupMenuItem(value:'unreact',child:Text('إزالة التفاعل'))],if(admin && !hidden) const PopupMenuItem(value:'pin',child:Text('تثبيت')),if(!mine) ...[const PopupMenuItem(value:'report',child:Text('إبلاغ')),const PopupMenuItem(value:'block',child:Text('بلوك شخصي'))],if(admin)...[PopupMenuItem(value:'hide',child:Text(hidden?'إظهار للجميع':'إخفاء عن الجميع')),const PopupMenuItem(value:'delete',child:Text('حذف للجميع')),if(!mine)...[const PopupMenuItem(value:'ban',child:Text('حظر العضو')),const PopupMenuItem(value:'mute',child:Text('كتم العضو'))]]])));
+          },itemBuilder:(_)=>[const PopupMenuItem(value:'copy',child:Text('نسخ')),if(!hidden && !muted)...[const PopupMenuItem(value:'reply',child:Text('رد')),for(final e in ['❤️','👍','😂','👏']) PopupMenuItem(value:'react:$e',child:Text(e)),const PopupMenuItem(value:'unreact',child:Text('إزالة التفاعل'))],if(admin && !hidden) const PopupMenuItem(value:'pin',child:Text('تثبيت')),if(!mine) ...[const PopupMenuItem(value:'report',child:Text('إبلاغ')),const PopupMenuItem(value:'block',child:Text('بلوك شخصي'))],if(admin)...[PopupMenuItem(value:'hide',child:Text(hidden?'إظهار للجميع':'إخفاء عن الجميع')),const PopupMenuItem(value:'delete',child:Text('حذف للجميع')),if(!mine)...[const PopupMenuItem(value:'ban',child:Text('حظر العضو')),const PopupMenuItem(value:'mute',child:Text('كتم العضو'))]]])))));
         }))]);
       });
     })),
@@ -1070,7 +1085,7 @@ class _VipChatState extends State<VipChat> {
       SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),IconButton(onPressed:busy?null:()=>voicePicker(u),icon:const Icon(Icons.mic,color:gold),tooltip:'تسجيل صوتي'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('VIP CHAT • V1.9.3'),actions:[IconButton(icon:const Icon(Icons.call,color:gold),tooltip:'VIP CALLS',onPressed:(){final u=FirebaseAuth.instance.currentUser;if(u!=null&&u.emailVerified)Navigator.push(context,MaterialPageRoute(builder:(_)=>VipCallPage(uid:u.uid)));}),IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(backgroundColor:palettes[chatTheme][0],appBar:AppBar(title:const Text('VIP MESSENGER'),actions:[IconButton(onPressed:themePicker,icon:const Icon(Icons.palette_outlined,color:gold),tooltip:'الثيمات'),IconButton(icon:const Icon(Icons.call,color:gold),tooltip:'VIP CALLS',onPressed:(){final u=FirebaseAuth.instance.currentUser;if(u!=null&&u.emailVerified)Navigator.push(context,MaterialPageRoute(builder:(_)=>VipCallPage(uid:u.uid)));}),IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));
@@ -1367,7 +1382,7 @@ class _VipCallPageState extends State<VipCallPage> {
     final incoming=d?['state']=='ringing'&&d?['callee']==widget.uid&&fresh;
     final available=d==null||d['state']=='ended'||(t is Timestamp&&DateTime.now().difference(t.toDate())>Duration(seconds:d['state']=='ringing'?60:300));
     return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:const Text('VIP CALLS • اختبار مغلق')),body:Center(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-      const Icon(Icons.phone_in_talk,color:gold,size:80),Text(status),const Text('اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),
+      Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),const Text('اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
       SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
       if(incoming&&session==null)...[const Text('مكالمة واردة'),FilledButton(onPressed:busy?null:accept,child:const Text('قبول')),TextButton(onPressed:busy?null:end,child:const Text('رفض'))],
       if(peer!=null&&available&&session==null)FilledButton(onPressed:busy?null:start,child:const Text('اتصال بالحساب التجريبي')),
