@@ -50,8 +50,9 @@ class VIP extends StatelessWidget {
       localizationsDelegates:
           GlobalMaterialLocalizations.delegates,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xff101116),
-        navigationBarTheme: const NavigationBarThemeData(backgroundColor:Color(0xff171820),indicatorColor:Color(0xff493d29)),
+        scaffoldBackgroundColor: const Color(0xff10070c),
+        appBarTheme: const AppBarTheme(backgroundColor: Color(0xff310914), foregroundColor: gold, centerTitle: true),
+        navigationBarTheme: const NavigationBarThemeData(backgroundColor:Color(0xff250b14),indicatorColor:Color(0xff8e1531)),
         colorScheme: const ColorScheme.dark(
           primary: gold,
           secondary: gold,
@@ -100,14 +101,16 @@ class _ShellState extends State<Shell> {
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             colors: [
-              Color(0xff3c1320),
-              Color(0xff211019),
+              Color(0xff661329),
+              Color(0xff2a0b17),
+              Color(0xff16090f),
             ],
           ),
           border: Border.all(
-            color: gold.withOpacity(.35),
+            color: gold.withOpacity(.65),
           ),
           borderRadius: BorderRadius.circular(20),
+          boxShadow: [BoxShadow(color: const Color(0xffd51c40).withOpacity(.18), blurRadius: 16, offset: const Offset(0, 4))],
         ),
         child: child,
       );
@@ -116,8 +119,9 @@ class _ShellState extends State<Shell> {
       FilledButton(
         onPressed: f,
         style: FilledButton.styleFrom(
-          backgroundColor: gold,
-          foregroundColor: ink,
+          backgroundColor: const Color(0xffa91938),
+          foregroundColor: Colors.white,
+          side: const BorderSide(color: gold),
         ),
         child: Text(text),
       );
@@ -211,7 +215,7 @@ class _ShellState extends State<Shell> {
         crossAxisCount: 2,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        childAspectRatio: 1.65,
+        childAspectRatio: 1.45,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
         children: sections.entries
@@ -223,7 +227,7 @@ class _ShellState extends State<Shell> {
                     mainAxisAlignment:
                         MainAxisAlignment.center,
                     children: [
-                      Icon(e.value, color: gold),
+                      Icon(e.value, color: gold, size: 32),
                       const SizedBox(height: 5),
                       Text(
                         e.key,
@@ -458,7 +462,7 @@ class _ShellState extends State<Shell> {
             padding: const EdgeInsets.all(16),
             children: [
               const Text(
-                'نسخة تجريبية • الحسابات قيد الاختبار',
+                'AURORA RED • V2.0 تجريبي',
                 style: TextStyle(color: Colors.white54),
               ),
               const SizedBox(height: 10),
@@ -937,6 +941,7 @@ class _VipChatState extends State<VipChat> {
   String? replyId;
   int chatTheme = 0;
   static const palettes = <List<Color>>[
+    [Color(0xff180910), Color(0xff38101d), Color(0xffa91c3c)],
     [Color(0xff101116), Color(0xff272932), Color(0xff65512b)],
     [Color(0xff101528), Color(0xff252d49), Color(0xff5143a0)],
     [Color(0xff09201e), Color(0xff173733), Color(0xff21665c)],
@@ -945,7 +950,7 @@ class _VipChatState extends State<VipChat> {
   void themePicker() {
     showModalBottomSheet<void>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
       const ListTile(title:Text('VIP THEMES'),subtitle:Text('اختر مظهر المحادثة')),
-      for(var i=0;i<palettes.length;i++) ListTile(leading:CircleAvatar(backgroundColor:palettes[i][2]),title:Text(['Midnight Gold','Neon Violet','Emerald Glass','Rose Cinema'][i]),trailing:chatTheme==i?const Icon(Icons.check,color:gold):null,onTap:(){setState(()=>chatTheme=i);Navigator.pop(ctx);}),
+      for(var i=0;i<palettes.length;i++) ListTile(leading:CircleAvatar(backgroundColor:palettes[i][2]),title:Text(['Aurora Red','Midnight Gold','Neon Violet','Emerald Glass','Rose Cinema'][i]),trailing:chatTheme==i?const Icon(Icons.check,color:gold):null,onTap:(){setState(()=>chatTheme=i);Navigator.pop(ctx);}),
     ])));
   }
 
@@ -1407,15 +1412,19 @@ class _VipCallPageState extends State<VipCallPage> {
     final d=data;final t=d?['createdAt'];final fresh=t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
     final incoming=d?['state']=='ringing'&&d?['callee']==widget.uid&&fresh;
     final available=d==null||d['state']=='ended'||(t is Timestamp&&DateTime.now().difference(t.toDate())>Duration(seconds:d['state']=='ringing'?60:300));
-    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:const Text('VIP SMART CALLS • V1.9.5')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-      Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),const Text('اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
-      SizedBox(width:videoCall && session!=null ? 280 : 1,height:videoCall && session!=null ? 180 : 1,child:RTCVideoView(renderer)),
-      if(videoCall && session!=null) SizedBox(width:100,height:75,child:RTCVideoView(localRenderer,mirror:true)),
+    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:const Text('VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+      if(!(videoCall && session!=null)) Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),Text(videoCall && session!=null ? 'مكالمة فيديو تجريبية' : 'اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
+      if(videoCall && session!=null)
+        SizedBox(width:MediaQuery.sizeOf(context).width,height:MediaQuery.sizeOf(context).height*.52,child:Stack(fit:StackFit.expand,children:[
+          RTCVideoView(renderer,objectFit:RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+          Positioned(top:12,right:12,width:100,height:140,child:ClipRRect(borderRadius:BorderRadius.circular(16),child:RTCVideoView(localRenderer,mirror:true,objectFit:RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
+        ]))
+      else SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
       if(!ringEnabled) TextButton.icon(onPressed:enableRing,icon:const Icon(Icons.notifications_active),label:const Text('تفعيل رنّة الاتصال')),
       if(videoCall && session!=null) TextButton.icon(onPressed:busy?null:(){cameraOff=!cameraOff;for(final t in mic?.getVideoTracks()??<MediaStreamTrack>[]){t.enabled=!cameraOff;}refresh();},icon:Icon(cameraOff?Icons.videocam_off:Icons.videocam),label:Text(cameraOff?'تشغيل الكاميرا':'إيقاف الكاميرا')),
       if(incoming&&session==null)...[Text(RegExp(r'^m=video [1-9]',multiLine:true).hasMatch(d?['offer'] as String? ?? '')?'مكالمة فيديو واردة':'مكالمة صوتية واردة'),FilledButton(onPressed:busy?null:accept,child:const Text('قبول')),TextButton(onPressed:busy?null:end,child:const Text('رفض'))],
       if(peer!=null&&available&&session==null) ...[FilledButton.icon(onPressed:busy?null:()=>start(),icon:const Icon(Icons.call),label:const Text('اتصال صوتي')),FilledButton.icon(onPressed:busy?null:()=>start(video:true),icon:const Icon(Icons.videocam),label:const Text('اتصال فيديو'))],
-      if(session!=null)...[TextButton(onPressed:busy?null:(){muted=!muted;for(final t in mic?.getAudioTracks()??<MediaStreamTrack>[]){t.enabled=!muted;}refresh();},child:Text(muted?'تشغيل الميكروفون':'كتم الميكروفون')),FilledButton(onPressed:busy?null:end,child:const Text('إنهاء الاتصال'))],
+      if(session!=null)...[TextButton(onPressed:busy?null:(){muted=!muted;for(final t in mic?.getAudioTracks()??<MediaStreamTrack>[]){t.enabled=!muted;}refresh();},child:Text(muted?'تشغيل الميكروفون':'كتم الميكروفون')),FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xffc91939),foregroundColor:Colors.white),onPressed:busy?null:end,child:const Text('إنهاء الاتصال'))],
       if(busy)const CircularProgressIndicator(),
     ])))));
   }
