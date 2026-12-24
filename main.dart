@@ -292,7 +292,7 @@ class _ShellState extends State<Shell> {
   ])));
   Widget home() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Image.memory(_luxHeader,fit:BoxFit.contain),
-    const Center(child:Text('AURORA LUXURY • V2.1 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
+    const Center(child:Text('AURORA LUXURY • V2.2 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
     luxuryStage(),
     Padding(padding:const EdgeInsets.all(8),child:Row(children:[shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')),shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)),shortcut(Icons.lock_outline,'الخاص',()=>detail('المحادثات الخاصة')),shortcut(Icons.diamond,'VIP',()=>setState(()=>tab=4))])),
     Padding(padding:const EdgeInsets.all(10),child:tiles())
@@ -400,7 +400,7 @@ class _ShellState extends State<Shell> {
         ),
         body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff8c1028),Color(0xff390a17),Color(0xff100509)])), child: SafeArea(
           child: ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?0:12), children: [
-            if(tab!=0) const Text('AURORA LUXURY • V2.1 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+            if(tab!=0) const Text('AURORA LUXURY • V2.2 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
             [home,stars,live,servicesLuxury,membership][tab](),
           ]))),
         bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Row(children:[
@@ -1239,6 +1239,36 @@ class _VipPrivateChatState extends State<VipPrivateChat> {
 
   @override void dispose(){controller.dispose();player.dispose();super.dispose();}
 
+  // The call view is only offered when administration enabled this room.
+  Widget callShortcut(String peer) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+    stream:room.collection('callPermission').doc('access').snapshots(includeMetadataChanges:true),
+    builder:(c,p){
+      if(p.hasError)return const SizedBox.shrink();
+      if(!p.hasData||p.data!.metadata.isFromCache)return const SizedBox.shrink();
+      if(p.data!.data()?['enabled']!=true)return const Padding(
+        padding:EdgeInsets.symmetric(horizontal:12,vertical:6),
+        child:Text('الاتصال الصوتي والفيديو بانتظار إذن الإدارة',style:TextStyle(color:Colors.white70,fontSize:12)));
+      return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+        stream:room.collection('call').doc('active').snapshots(includeMetadataChanges:true),
+        builder:(c,s){
+          if(s.hasError)return const Padding(padding:EdgeInsets.all(8),child:Text('الاتصال غير متاح حالياً'));
+          if(!s.hasData||s.data!.metadata.isFromCache)return const SizedBox.shrink();
+          final d=s.data!.data(); final t=d?['createdAt'];
+          final incoming=d?['state']=='ringing' && d?['callee']==widget.uid &&
+            t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
+          return Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:3),
+            child:FilledButton.icon(
+              style:FilledButton.styleFrom(backgroundColor:incoming?const Color(0xffa91c3c):const Color(0xff62182b),foregroundColor:gold),
+              onPressed:() async {
+                await player.stop();
+                if(!mounted||!sameUser)return;
+                await Navigator.push(context,MaterialPageRoute(builder:(_)=>VipCallPage(uid:widget.uid,roomId:widget.roomId,otherUid:peer)));
+              },
+              icon:Icon(incoming?Icons.ring_volume:Icons.video_call_outlined),
+              label:Text(incoming?'مكالمة واردة • فتح للقبول':'اتصال صوتي / فيديو')));
+        });
+    });
+
   Widget chat(String peer)=>Column(children:[
     Container(color:const Color(0xff35111d),child:ListTile(
       title:ChatIdentity(uid:peer),subtitle:const Text('خاص • بموافقة العضوين والإدارة'),
@@ -1246,6 +1276,7 @@ class _VipPrivateChatState extends State<VipPrivateChat> {
         itemBuilder:(_)=>const [
           PopupMenuItem(value:'close',child:Text('إغلاق المحادثة')),
           PopupMenuItem(value:'block',child:Text('حظر العضو وإغلاق المحادثة'))]))),
+    callShortcut(peer),
     Expanded(child:StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
       stream:messages.orderBy('createdAt',descending:true).limit(30).snapshots(includeMetadataChanges:true),
       builder:(c,s){
@@ -1326,6 +1357,30 @@ class _VipPrivateAdminState extends State<VipPrivateAdmin> {
     finally {if(mounted)setState(()=>busy=false);}
   }
 
+  Widget callGrant(DocumentReference<Map<String,dynamic>> ref) =>
+    StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+      stream:ref.collection('callPermission').doc('access').snapshots(includeMetadataChanges:true),
+      builder:(c,s){
+        if(s.hasError)return const Text('تعذر التحقق من إذن الاتصال');
+        if(!s.hasData||s.data!.metadata.isFromCache)return const LinearProgressIndicator();
+        final enabled=s.data!.data()?['enabled']==true;
+        return SwitchListTile(
+          contentPadding:EdgeInsets.zero,
+          title:const Text('السماح بالصوت والفيديو'),
+          subtitle:Text(enabled?'الاتصالات مسموحة للطرفين':'الاتصالات مقفلة حتى اعتماد الإدارة'),
+          value:enabled, onChanged:busy?null:(value) async {
+            if(!await privateConfirm(context,value?'السماح بالاتصالات':'إيقاف الاتصالات',
+                value?'يمكن للعضوين طلب مكالمات صوتية أو مرئية، مع قبول الطرف الآخر.':'سيُمنع إنشاء مكالمات جديدة وتوقف التطبيقات المتصلة بعد التحقق من الإذن.'))return;
+            if(!mounted||FirebaseAuth.instance.currentUser?.uid!=widget.uid)return;
+            setState(()=>busy=true);
+            try{
+              await ref.collection('callPermission').doc('access').set({'enabled':value,'updatedAt':FieldValue.serverTimestamp()});
+              if(mounted)privateNotice(context,value?'تم السماح بالاتصالات':'تم إيقاف الاتصالات');
+            }catch(_){if(mounted)privateNotice(context,'تعذر تغيير إذن الاتصال');}
+            finally{if(mounted)setState(()=>busy=false);}
+          });
+      });
+
   Widget approvals()=>StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
     stream:vipPrivateRooms().where('state',whereIn:['pendingAdmin','active']).limit(50).snapshots(includeMetadataChanges:true),
     builder:(c,s){
@@ -1340,6 +1395,7 @@ class _VipPrivateAdminState extends State<VipPrivateAdmin> {
           const Padding(padding:EdgeInsets.symmetric(vertical:4),child:Icon(Icons.compare_arrows,color:gold)),
           ChatIdentity(uid:d.data()['recipient'] as String),
           const SizedBox(height:8),Text(vipPrivateStatus(d.data()['state']),style:const TextStyle(color:gold)),
+          if(d.data()['state']=='active') callGrant(d.reference),
           Wrap(spacing:8,children:[
             if(d.data()['state']=='pendingAdmin') FilledButton(onPressed:busy?null:()=>change(d.reference,'active'),child:const Text('السماح')),
             OutlinedButton(onPressed:busy?null:()=>change(d.reference,'revoked'),child:const Text('إغلاق')),
@@ -1543,7 +1599,8 @@ const Map<String,String> vipTones = {
 
 class VipCallPage extends StatefulWidget {
   final String uid;
-  const VipCallPage({super.key, required this.uid});
+  final String? roomId,otherUid;
+  const VipCallPage({super.key, required this.uid,this.roomId,this.otherUid});
   @override State<VipCallPage> createState() => _VipCallPageState();
 }
 class _VipCallPageState extends State<VipCallPage> {
@@ -1555,7 +1612,7 @@ class _VipCallPageState extends State<VipCallPage> {
   String? ringingSession;
   Future<void> syncRing() async {
     final d=data; final t=d?['createdAt'];
-    final incoming=!closed && !busy && session==null && d?['state']=='ringing' && d?['callee']==widget.uid && t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
+    final incoming=!closed && ready && validUser && !busy && session==null && d?['state']=='ringing' && d?['callee']==widget.uid && t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
     final id = (incoming && ringEnabled && d != null) ? (d['session'] as String?) : null;
     if(id==ringingSession)return;
     ringingSession=id;
@@ -1575,6 +1632,10 @@ class _VipCallPageState extends State<VipCallPage> {
   String? peer;
   String status = 'جاري التحقق من الصلاحيات';
   bool busy=false, muted=false, remoteSet=false, closed=false, iceDone=false;
+  bool ready=false, checking=false;
+  bool get privateMode=>widget.roomId!=null;
+  int permissionTick=0;
+  bool get validUser=>FirebaseAuth.instance.currentUser?.uid==widget.uid && FirebaseAuth.instance.currentUser?.emailVerified==true;
   String? session;
   @override void initState(){super.initState(); setup();}
   void refresh(){if(mounted)setState((){});}
@@ -1582,14 +1643,24 @@ class _VipCallPageState extends State<VipCallPage> {
     try {
       await renderer.initialize();
       await localRenderer.initialize();
-      final users=await db.collection('vipCallAccess').where('enabled',isEqualTo:true).limit(2).get(const GetOptions(source:Source.server));
-      if(users.docs.length!=2 || !users.docs.any((d)=>d.id==widget.uid)) throw Exception('access');
-      peer=users.docs.firstWhere((d)=>d.id!=widget.uid).id;
-      final ids=[widget.uid,peer!]..sort();
-      ref=db.collection('vipCalls').doc(ids.join('_'));
-      if(!mounted)return;
-      watch=ref!.snapshots().listen((s) async {
-        if(!mounted)return;
+      if(privateMode){
+        peer=widget.otherUid;
+        if(peer==null||peer==widget.uid||privateRoomId(widget.uid,peer!)!=widget.roomId)throw Exception('pair');
+        ref=vipPrivateRooms().doc(widget.roomId!).collection('call').doc('active');
+      }else{
+        final users=await db.collection('vipCallAccess').where('enabled',isEqualTo:true).limit(2).get(const GetOptions(source:Source.server));
+        if(users.docs.length!=2 || !users.docs.any((d)=>d.id==widget.uid)) throw Exception('access');
+        peer=users.docs.firstWhere((d)=>d.id!=widget.uid).id;
+        final ids=[widget.uid,peer!]..sort();
+        ref=db.collection('vipCalls').doc(ids.join('_'));
+      }
+      final initial=await ref!.get(const GetOptions(source:Source.server)).timeout(const Duration(seconds:10));
+      if(!mounted||closed||!validUser)return;
+      data=initial.data(); ready=true;
+      watch=ref!.snapshots(includeMetadataChanges:true).listen((s) async {
+        if(!mounted||closed)return;
+        if(!validUser){await invalidateAccess();return;}
+        if(s.metadata.isFromCache)return;
         data=s.data();
         await syncRing();
         final d=data;
@@ -1599,9 +1670,15 @@ class _VipCallPageState extends State<VipCallPage> {
           try {await pc!.setRemoteDescription(RTCSessionDescription(d!['answer'] as String,'answer'));} catch(_){await end();}
         }
         refresh();
-      },onError: (Object e){data=null;syncRing();release();status='الاتصال غير متاح';refresh();});
-      status='جاهز للاختبار';refresh();
+      },onError: (Object e){unawaited(invalidateAccess());});
+      status=privateMode?'اتصال خاص بإذن الإدارة':'جاهز للاختبار';refresh();
       timer=Timer.periodic(const Duration(seconds:2), (_) async {
+        if(!validUser){await invalidateAccess();return;}
+        if(privateMode && ++permissionTick%3==0 && (session!=null||busy) && !checking){
+          checking=true;
+          try{await requireAccess();}catch(_){await invalidateAccess();}
+          finally{checking=false;}
+        }
         final d=data; final t=d?['createdAt'];
         if(session!=null && t is Timestamp && DateTime.now().difference(t.toDate())>Duration(seconds:d?['state']=='ringing'?60:300)){await end();}
         await syncRing();
@@ -1609,35 +1686,49 @@ class _VipCallPageState extends State<VipCallPage> {
       });
     }catch(_){status='غير مصرح أو تعذر الاتصال';refresh();}
   }
+  Future<void> requireAccess() async {
+    if(closed||!ready||!validUser||ref==null)throw Exception('access');
+    await ref!.get(const GetOptions(source:Source.server)).timeout(const Duration(seconds:5));
+    if(closed||!ready||!validUser)throw Exception('access');
+  }
+  Future<void> invalidateAccess() async {
+    if(closed)return;
+    ready=false;data=null;
+    await syncRing();
+    try{await release();}catch(_){}
+    status='الاتصال غير متاح • تم إيقاف الصلاحية أو الاتصال بالشبكة';refresh();
+  }
   Future<void> prepare() async {
+    await requireAccess();
     final stream=await navigator.mediaDevices.getUserMedia({'audio':true,'video':videoCall ? {'facingMode':'user','width':640,'height':480} : false});
-    if(closed){for(final t in stream.getTracks()){await t.stop();}await stream.dispose();throw Exception('closed');}
+    if(closed||!ready||!validUser){for(final t in stream.getTracks()){await t.stop();}await stream.dispose();throw Exception('closed');}
     mic=stream;
     if(videoCall)localRenderer.srcObject=stream;
     final connection=await createPeerConnection({'iceServers':[{'urls':'stun:stun.l.google.com:19302'}]});
-    if(closed){await connection.close();throw Exception('closed');}
+    if(closed||!ready||!validUser){await connection.close();await connection.dispose();throw Exception('closed');}
     pc=connection; iceDone=false;
     connection.onIceGatheringState=(state){if(pc==connection)iceDone=state==RTCIceGatheringState.RTCIceGatheringStateComplete;};
-    connection.onTrack=(event){if(!closed && event.streams.isNotEmpty)renderer.srcObject=event.streams.first;};
-    connection.onConnectionState=(state){if(!closed){status=state.toString().contains('Connected')?'متصل':'حالة الاتصال: $state';refresh();}};
+    connection.onTrack=(event){if(!closed && ready && pc==connection && event.streams.isNotEmpty)renderer.srcObject=event.streams.first;};
+    connection.onConnectionState=(state){if(!closed&&ready&&pc==connection){status=state.toString().contains('Connected')?'متصل':'حالة الاتصال: $state';refresh();}};
     for(final t in stream.getTracks()){await connection.addTrack(t,stream);}
   }
   Future<String> gather(RTCSessionDescription description) async {
     final p=pc!;
     await p.setLocalDescription(description);
     for(var i=0;i<100;i++){
-      if(closed || pc!=p)throw Exception('closed');
+      if(closed || !ready || !validUser || pc!=p)throw Exception('closed');
       if(iceDone){return (await p.getLocalDescription())!.sdp!;}
       await Future.delayed(const Duration(milliseconds:100));
     }
     throw Exception('ICE timeout');
   }
   Future<void> start({bool video=false}) async {
-    if(busy||ref==null)return;
+    if(busy||!ready||!validUser||ref==null)return;
     busy=true;videoCall=video;cameraOff=false;refresh();
     try {
       await prepare();
       final offer=await gather(await pc!.createOffer());
+      await requireAccess();
       final id=db.collection('vipCalls').doc().id;
       session=id;
       await ref!.set({'caller':widget.uid,'callee':peer,'session':id,'state':'ringing','offer':offer,'answer':'','createdAt':FieldValue.serverTimestamp()});
@@ -1646,7 +1737,7 @@ class _VipCallPageState extends State<VipCallPage> {
     busy=false;refresh();
   }
   Future<void> accept() async {
-    if(busy||data==null)return;
+    if(busy||!ready||!validUser||data==null||data!['callee']!=widget.uid||data!['state']!='ringing')return;
     busy=true;refresh();
     final d=Map<String,dynamic>.from(data!);
     try {
@@ -1656,6 +1747,7 @@ class _VipCallPageState extends State<VipCallPage> {
       await prepare();
       await pc!.setRemoteDescription(RTCSessionDescription(d['offer'] as String,'offer'));
       final answer=await gather(await pc!.createAnswer());
+      await requireAccess();
       await db.runTransaction((tx) async {final s=await tx.get(ref!);if(s.data()?['session']!=session||s.data()?['state']!='ringing')throw Exception('expired');tx.update(ref!,{'state':'accepted','answer':answer});});
       status='جاري الاتصال';
     }catch(_){await end();status='تعذر قبول الاتصال';}
@@ -1681,7 +1773,7 @@ class _VipCallPageState extends State<VipCallPage> {
     final d=data;final t=d?['createdAt'];final fresh=t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
     final incoming=d?['state']=='ringing'&&d?['callee']==widget.uid&&fresh;
     final available=d==null||d['state']=='ended'||(t is Timestamp&&DateTime.now().difference(t.toDate())>Duration(seconds:d['state']=='ringing'?60:300));
-    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:const Text('VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
       if(!(videoCall && session!=null)) Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),Text(videoCall && session!=null ? 'مكالمة فيديو تجريبية' : 'اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
       if(videoCall && session!=null)
         SizedBox(width:MediaQuery.sizeOf(context).width,height:MediaQuery.sizeOf(context).height*.52,child:Stack(fit:StackFit.expand,children:[
@@ -1689,11 +1781,13 @@ class _VipCallPageState extends State<VipCallPage> {
           Positioned(top:12,right:12,width:100,height:140,child:ClipRRect(borderRadius:BorderRadius.circular(16),child:RTCVideoView(localRenderer,mirror:true,objectFit:RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
         ]))
       else SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
-      if(!ringEnabled) TextButton.icon(onPressed:enableRing,icon:const Icon(Icons.notifications_active),label:const Text('تفعيل رنّة الاتصال')),
+      if(ready&&!ringEnabled) TextButton.icon(onPressed:enableRing,icon:const Icon(Icons.notifications_active),label:const Text('تفعيل رنّة الاتصال')),
       if(videoCall && session!=null) TextButton.icon(onPressed:busy?null:(){cameraOff=!cameraOff;for(final t in mic?.getVideoTracks()??<MediaStreamTrack>[]){t.enabled=!cameraOff;}refresh();},icon:Icon(cameraOff?Icons.videocam_off:Icons.videocam),label:Text(cameraOff?'تشغيل الكاميرا':'إيقاف الكاميرا')),
-      if(incoming&&session==null)...[Text(RegExp(r'^m=video [1-9]',multiLine:true).hasMatch(d?['offer'] as String? ?? '')?'مكالمة فيديو واردة':'مكالمة صوتية واردة'),FilledButton(onPressed:busy?null:accept,child:const Text('قبول')),TextButton(onPressed:busy?null:end,child:const Text('رفض'))],
-      if(peer!=null&&available&&session==null) ...[FilledButton.icon(onPressed:busy?null:()=>start(),icon:const Icon(Icons.call),label:const Text('اتصال صوتي')),FilledButton.icon(onPressed:busy?null:()=>start(video:true),icon:const Icon(Icons.videocam),label:const Text('اتصال فيديو'))],
+      if(ready&&incoming&&session==null)...[Text(RegExp(r'^m=video [1-9]',multiLine:true).hasMatch(d?['offer'] as String? ?? '')?'مكالمة فيديو واردة':'مكالمة صوتية واردة'),FilledButton(onPressed:busy?null:accept,child:const Text('قبول')),TextButton(onPressed:busy?null:end,child:const Text('رفض'))],
+      if(ready&&peer!=null&&available&&session==null) ...[FilledButton.icon(onPressed:busy?null:()=>start(),icon:const Icon(Icons.call),label:const Text('اتصال صوتي')),FilledButton.icon(onPressed:busy?null:()=>start(video:true),icon:const Icon(Icons.videocam),label:const Text('اتصال فيديو'))],
       if(session!=null)...[TextButton(onPressed:busy?null:(){muted=!muted;for(final t in mic?.getAudioTracks()??<MediaStreamTrack>[]){t.enabled=!muted;}refresh();},child:Text(muted?'تشغيل الميكروفون':'كتم الميكروفون')),FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xffc91939),foregroundColor:Colors.white),onPressed:busy?null:end,child:const Text('إنهاء الاتصال'))],
+      if(ready&&!available&&!incoming&&session==null) TextButton(onPressed:busy?null:end,child:const Text('إنهاء جلسة اتصال سابقة')),
+      if(privateMode)const Padding(padding:EdgeInsets.all(12),child:Text('اختبار صوت وفيديو مباشر • يلزم فتح صفحة الاتصال عند الطرفين',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70))),
       if(busy)const CircularProgressIndicator(),
     ])))));
   }
