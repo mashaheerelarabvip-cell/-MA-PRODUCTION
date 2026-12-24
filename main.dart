@@ -34,6 +34,74 @@ const gold = Color(0xffe5c477);
 const wine = Color(0xff710b20);
 const ink = Color(0xff14090e);
 
+// Shared red-and-gold Aurora surface for the account and service cards.
+class _AuroraFrame extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  const _AuroraFrame({required this.child,
+    this.padding = const EdgeInsets.all(12), this.radius = 18});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(1.6),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft, end: Alignment.bottomRight,
+        colors: [Color(0xffffe3a5), Color(0xff962031),
+          Color(0xffff8c51), Color(0xffe7bd72), Color(0xff95203c)]),
+      boxShadow: const [
+        BoxShadow(color: Color(0x55ed123b), blurRadius: 14),
+        BoxShadow(color: Color(0x22ffc36a), blurRadius: 4),
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(radius - 1.6),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xff65111c), Color(0xff28080f), Color(0xff120509)])),
+        child: CustomPaint(
+          painter: const _AuroraRibbons(),
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    ),
+  );
+}
+
+class _AuroraRibbons extends CustomPainter {
+  const _AuroraRibbons();
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final w = size.width, h = size.height;
+    final path = Path()
+      ..moveTo(-8, h * .84)
+      ..cubicTo(w * .16, h * .57, w * .36, h * 1.04, w * .70, h * .86)
+      ..quadraticBezierTo(w * .88, h * .72, w + 8, h * .94);
+    for (final width in [8.0, 4.0]) {
+      canvas.drawPath(path, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..color = const Color(0x18ff2043));
+    }
+    canvas.drawPath(path, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..shader = const LinearGradient(colors: [
+        Color(0x00ff3d4d), Color(0x9aff2848),
+        Color(0x99ffb95c), Color(0x00ff2c43)
+      ]).createShader(Offset.zero & size));
+  }
+
+  @override
+  bool shouldRepaint(covariant _AuroraRibbons oldDelegate) => false;
+}
+
+
 class VIP extends StatelessWidget {
   const VIP({super.key});
 
@@ -271,32 +339,49 @@ class _ShellState extends State<Shell> {
       child:ClipRRect(borderRadius:BorderRadius.circular(15),child:Image.memory(_serviceArt[i],fit:BoxFit.fill,excludeFromSemantics:true)))));
   Widget servicesLuxury() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     ClipRRect(borderRadius:BorderRadius.circular(18),child:Image.memory(_serviceHeader,fit:BoxFit.fitWidth)),
-    const Center(child:Text('صور توضيحية • الخدمات',style:TextStyle(color:gold,fontSize:11))),
     const SizedBox(height:10),
-    GridView.count(crossAxisCount:_laptop ? 3 : 2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.55,crossAxisSpacing:7,mainAxisSpacing:9,
-      children:[for(int i=0;i<10;i++) serviceCard(i,sections.keys.elementAt(i))]),
-    const SizedBox(height:12),
-    GridView.count(crossAxisCount:_laptop ? 3 : 2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.2,crossAxisSpacing:8,mainAxisSpacing:8,
-      children:[for(final e in sections.entries.skip(10)) jewel(e.value,e.key,()=>detail(e.key))]),
+    GridView.count(crossAxisCount:_laptop ? 3 : 2,shrinkWrap:true,
+      physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.55,
+      crossAxisSpacing:7,mainAxisSpacing:9,
+      children:[for(int i=0;i<sections.length;i++)
+        if(i<10) serviceCard(i,sections.keys.elementAt(i))
+        else _compactService(sections.values.elementAt(i),sections.keys.elementAt(i))]),
   ]);
 
-  Widget _compactService(IconData icon, String label) => InkWell(
-    onTap: () => detail(label),
-    borderRadius: BorderRadius.circular(14),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(colors: [Color(0xff691729), Color(0xff211018)]),
-        border: Border.all(color: gold.withOpacity(.65)),
+  Widget _compactService(IconData icon, String label) => Semantics(
+    button: true, label: label,
+    child: InkWell(
+      onTap: () => detail(label),
+      borderRadius: BorderRadius.circular(15),
+      child: _AuroraFrame(
+        radius: 15, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: LayoutBuilder(builder: (context, limits) {
+          final iconSize = (limits.maxHeight * .76).clamp(16.0, 54.0).toDouble();
+          final fontSize = (limits.maxHeight * .33).clamp(10.0, 19.0).toDouble();
+          return Row(textDirection: TextDirection.ltr, children: [
+            Expanded(flex: 4, child: ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (bounds) => const LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Color(0xffffecc0), Color(0xffe5ad45), Color(0xffffd991)],
+              ).createShader(bounds),
+              child: Icon(icon, color: Colors.white, size: iconSize),
+            )),
+            const SizedBox(width: 4),
+            Expanded(flex: 6, child: FittedBox(fit: BoxFit.scaleDown,
+              child: Text(label == 'المحادثات Chat' ? 'المحادثات' :
+                label == 'المحادثات الخاصة' ? 'المحادثات\nالخاصة' :
+                label == 'القناة التلفزيونية' ? 'القناة\nالتلفزيونية' : label,
+                textDirection: TextDirection.rtl,
+                textAlign: TextAlign.center, maxLines: 2,
+                style: TextStyle(color: const Color(0xffffe0aa),
+                  fontSize: fontSize, fontWeight: FontWeight.w800,
+                  shadows: const [Shadow(color: Color(0xffed3d35), blurRadius: 7)]),
+              ),
+            )),
+          ]);
+        }),
       ),
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, color: gold, size: 22),
-        const SizedBox(width: 8),
-        Flexible(child: Text(label, maxLines: 2,
-          overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white, fontSize: 12))),
-      ]),
     ),
   );
 
@@ -319,7 +404,7 @@ class _ShellState extends State<Shell> {
         key: const ValueKey('laptop-services'),
         padding: const EdgeInsets.all(8),
         children: [
-          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.3 تجريبي',
+          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.4 تجريبي',
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 10))),
           const SizedBox(height: 4),
           Center(child: SizedBox(height: headerHeight, width: gridWidth,
@@ -380,7 +465,7 @@ class _ShellState extends State<Shell> {
   ])));
   Widget _phoneHome() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Image.memory(_luxHeader,fit:BoxFit.contain),
-    const Center(child:Text('AURORA LUXURY • V2.2.3 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
+    const Center(child:Text('AURORA LUXURY • V2.2.4 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
     luxuryStage(),
     Padding(padding:const EdgeInsets.all(8),child:Row(children:[shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')),shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)),shortcut(Icons.lock_outline,'الخاص',()=>detail('المحادثات الخاصة')),shortcut(Icons.diamond,'VIP',()=>setState(()=>tab=4))])),
     Padding(padding:const EdgeInsets.all(10),child:tiles())
@@ -508,7 +593,7 @@ class _ShellState extends State<Shell> {
         Center(child: SizedBox(height: headerHeight,
           child: Image.memory(_luxHeader, fit: BoxFit.contain))),
         const SizedBox(height: 14, child: Center(child: Text(
-          'AURORA LUXURY • V2.2.3 • صور توضيحية',
+          'AURORA LUXURY • V2.2.4 • صور توضيحية',
           style: TextStyle(color: gold, fontSize: 10)))),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -644,7 +729,7 @@ class _ShellState extends State<Shell> {
         ),
         body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff8c1028),Color(0xff390a17),Color(0xff100509)])), child: SafeArea(
           child: _desktopWidth(_laptop && tab == 0 ? _laptopHome() : _laptop && tab == 3 ? _laptopServices() : ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
-            if(tab!=0) const Text('AURORA LUXURY • V2.2.3 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+            if(tab!=0) const Text('AURORA LUXURY • V2.2.4 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
             [home,stars,live,servicesLuxury,membership][tab](),
           ])))),
         bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
@@ -696,7 +781,17 @@ class _AccountPageState extends State<AccountPage> {
     } on FirebaseAuthException catch (e) {
       if (mounted) {
         setState(() {
-          message = e.code == 'network-request-failed'
+          message = e.code == 'operation-not-allowed'
+              ? 'طريقة تسجيل الدخول غير مفعّلة بعد.'
+              : e.code == 'account-exists-with-different-credential'
+                  ? 'هذا البريد مرتبط بطريقة دخول أخرى. ادخل بالطريقة الأصلية.'
+              : e.code == 'popup-blocked'
+                  ? 'اسمح بالنوافذ المنبثقة في المتصفح وحاول مجدداً.'
+              : e.code == 'popup-closed-by-user' || e.code == 'cancelled-popup-request'
+                  ? 'تم إلغاء تسجيل الدخول.'
+              : e.code == 'unauthorized-domain'
+                  ? 'رابط الموقع غير معتمد في إعدادات تسجيل الدخول.'
+              : e.code == 'network-request-failed'
               ? 'تعذر الاتصال بالإنترنت. تحقق من الشبكة.'
               : e.code == 'invalid-credential' || e.code == 'wrong-password' || e.code == 'user-not-found'
                   ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
@@ -760,6 +855,21 @@ class _AccountPageState extends State<AccountPage> {
     });
   }
 
+  // Uses Firebase's web OAuth flow; no app secret or password in this file.
+  Future<void> signInFacebook() async {
+    if (!kIsWeb || busy) return;
+    await perform(() async {
+      final auth = FirebaseAuth.instance;
+      await auth.setPersistence(rememberMe ? Persistence.LOCAL : Persistence.SESSION);
+      final provider = FacebookAuthProvider()..addScope('email');
+      await auth.signInWithPopup(provider);
+      if (mounted) {
+        password.clear();
+        setState(() { register = false; hidePassword = true; });
+      }
+    });
+  }
+
   void resetPassword() {
     if (email.text.trim().isEmpty) {
       setState(() => message = 'أدخل بريدك الإلكتروني.');
@@ -786,8 +896,17 @@ class _AccountPageState extends State<AccountPage> {
       InputDecoration(
         labelText: label,
         prefixIcon: Icon(icon, color: gold),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+        floatingLabelStyle: const TextStyle(color: gold),
+        filled: true,
+        fillColor: const Color(0xff240b13),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: const BorderSide(color: Color(0xff926343)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: const BorderSide(color: gold, width: 1.5),
         ),
       );
 
@@ -795,22 +914,41 @@ class _AccountPageState extends State<AccountPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: ink,
+        backgroundColor: const Color(0xff240811),
         title: const Text('حسابي'),
       ),
-      body: StreamBuilder<User?>(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: RadialGradient(
+          center: Alignment(0, -.65), radius: 1.2,
+          colors: [Color(0xff570b1d), Color(0xff200710), Color(0xff100509)])),
+        child: SafeArea(child: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.userChanges(),
         builder: (context, snapshot) {
           final user = snapshot.data;
 
-          return ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              Image.asset(
-                'assets/logo.png',
-                height: 160,
-              ),
-              const SizedBox(height: 20),
+          if (snapshot.connectionState == ConnectionState.waiting && user == null) {
+            return const Center(child: CircularProgressIndicator(color: gold));
+          }
+          return Center(child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              children: [_AuroraFrame(
+                radius: 26, padding: const EdgeInsets.all(22),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: gold, width: 1.5),
+                  gradient: const RadialGradient(colors: [wine, ink]),
+                  boxShadow: const [BoxShadow(color: Color(0x88e81d35), blurRadius: 26)],
+                ),
+                child: ClipOval(child: Image.asset(
+                  'assets/logo.png', width: 108, height: 108, fit: BoxFit.cover,
+                )),
+              )),
+              const SizedBox(height: 14),
               const Text(
                 'مشاهير العرب VIP',
                 textAlign: TextAlign.center,
@@ -825,7 +963,14 @@ class _AccountPageState extends State<AccountPage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: gold),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
+              if (user == null) ...[
+                Text(register ? 'انضم إلى مشاهير العرب' : 'أهلاً بك من جديد',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700,
+                    color: Color(0xffffe4aa))),
+                const SizedBox(height: 20),
+              ],
               if (user != null) ...[
                 const Icon(
                   Icons.account_circle,
@@ -851,7 +996,7 @@ class _AccountPageState extends State<AccountPage> {
                       : 'يرجى تأكيد البريد الإلكتروني',
                   textAlign: TextAlign.center,
                 ),
-                if (!user.emailVerified) ...[
+                if (!user.emailVerified && (user.email?.isNotEmpty ?? false)) ...[
                   TextButton(
                     onPressed: busy
                         ? null
@@ -875,6 +1020,9 @@ class _AccountPageState extends State<AccountPage> {
                     child: const Text('تحديث حالة التأكيد'),
                   ),
                 ],
+                if (user.email == null || user.email!.isEmpty)
+                  const Text('لم يشارك مزوّد الدخول بريدك الإلكتروني. سجّل الدخول باستخدام بريد مؤكد لتفعيل العضوية.',
+                    textAlign: TextAlign.center),
                 if (user.emailVerified)
                   MemberProfile(key: ValueKey(user.uid), user: user)
                 else
@@ -949,9 +1097,13 @@ class _AccountPageState extends State<AccountPage> {
                 FilledButton(
                   onPressed: busy ? null : submit,
                   style: FilledButton.styleFrom(
-                    backgroundColor: gold,
-                    foregroundColor: ink,
+                    backgroundColor: const Color(0xffb91330),
+                    foregroundColor: const Color(0xffffe7b2),
                     minimumSize: const Size(0, 52),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                    side: const BorderSide(color: gold),
+                    elevation: 6,
+                    shadowColor: const Color(0xffe52542),
                   ),
                   child: Text(
                     register
@@ -979,6 +1131,28 @@ class _AccountPageState extends State<AccountPage> {
                   child: const Text('نسيت كلمة المرور؟'),
                 ),
                 ])),
+                if (kIsWeb) ...[
+                  const SizedBox(height: 10),
+                  const Row(children: [
+                    Expanded(child: Divider(color: Color(0xff765039))),
+                    Padding(padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Text('أو', style: TextStyle(color: gold))),
+                    Expanded(child: Divider(color: Color(0xff765039))),
+                  ]),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : signInFacebook,
+                    icon: const Icon(Icons.facebook, color: gold, size: 25),
+                    label: const Text('المتابعة عبر فيسبوك'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xffffe4aa),
+                      backgroundColor: const Color(0xff320b17),
+                      minimumSize: const Size(0, 50),
+                      side: const BorderSide(color: gold),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                    ),
+                  ),
+                ],
               ],
               if (busy) const LinearProgressIndicator(),
               const SizedBox(height: 12),
@@ -987,9 +1161,12 @@ class _AccountPageState extends State<AccountPage> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: gold),
               ),
-            ],
-          );
+                ]),
+              )],
+            ),
+          ));
         },
+      )),
       ),
     );
   }
@@ -2177,7 +2354,7 @@ class _VipCallPageState extends State<VipCallPage> {
     final d=data;final t=d?['createdAt'];final fresh=t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
     final incoming=d?['state']=='ringing'&&d?['callee']==widget.uid&&fresh;
     final available=d==null||d['state']=='ended'||(t is Timestamp&&DateTime.now().difference(t.toDate())>Duration(seconds:d['state']=='ringing'?60:300));
-    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2.3':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2.4':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
       if(!(videoCall && session!=null)) Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),Text(videoCall && session!=null ? 'مكالمة فيديو تجريبية' : 'اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
       SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
       if(ready&&!ringEnabled) TextButton.icon(onPressed:enableRing,icon:const Icon(Icons.notifications_active),label:const Text('تفعيل رنّة الاتصال')),
