@@ -1,0 +1,61 @@
+name: Deploy MA Production to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare project
+        run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+      - name: Build GitHub Pages Web App
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          flutter build web --release --base-href "/${REPO_NAME}/"
+          test -f build/web/index.html
+          grep -F "<base href=\"/${REPO_NAME}/\">" build/web/index.html
+          touch build/web/.nojekyll
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Deploy Web App
+        id: deployment
+        uses: actions/deploy-pages@v4
