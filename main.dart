@@ -2466,12 +2466,14 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   StreamSubscription? stageWatch, signalWatch, authWatch;
   Timer? clock;
   RTCPeerConnection? peer;
-  MediaStream? camera;
+  MediaStream? camera, switchedVideoSource;
   Map<String, dynamic>? room;
   String? session, uid, attempt, activeAttempt;
   String message = 'جاري التحقق من صلاحيات البث';
   bool ready = false, member = false, mayHost = false, working = false;
   bool host = false, connected = false, micOff = false, camOff = false;
+  bool frontCamera = true, switchingCamera = false;
+  String cameraNote = '';
   bool disposed = false, processing = false, answerApplied = false;
   bool rendererReady = false, ending = false;
   bool audioReady = false, audioPlaying = false, audioStarting = false;
@@ -2699,7 +2701,8 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     final value = title.text.trim();
     if (value.isEmpty || value.length > 80) { note('أدخل عنواناً من 1 إلى 80 حرفاً.'); return; }
     final g = ++generation;
-    working = true; host = true; note('اسمح باستخدام الكاميرا والميكروفون لبدء البث');
+    working = true; host = true; frontCamera = true; cameraNote = '';
+    note('اسمح باستخدام الكاميرا والميكروفون لبدء البث');
     MediaStream? stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -2849,6 +2852,11 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       };
     }
     if (host) {
+      // A viewer may join while the host changes camera. Wait before adding tracks.
+      while (switchingCamera) {
+        check(g); checkPeer(p, pg);
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
       final stream = camera;
       if (stream == null) throw StateError('no camera');
       for (final track in stream.getTracks()) { checkPeer(p, pg); await p.addTrack(track, stream); }
@@ -2902,6 +2910,107 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       checkPeer(p, pg);
       tx.update(target, {'state': 'answered', 'answer': answer, 'updatedAt': FieldValue.serverTimestamp()});
     });
+  }
+
+  Future<void> installWebCamera(MediaStream stream, bool front, int g, {bool exact = true}) async {
+    final facing = front ? 'user' : 'environment';
+    // Request video only; do not reopen, replace or stop the microphone.
+    final source = await navigator.mediaDevices.getUserMedia({
+      'audio': false,
+      'video': {
+        'facingMode': exact ? {'exact': facing} : {'ideal': facing},
+        'width': {'ideal': 640}, 'height': {'ideal': 360}, 'frameRate': {'ideal': 24}
+      }
+    });
+    MediaStreamTrack? newTrack;
+    bool added = false;
+    try {
+      check(g);
+      final tracks = source.getVideoTracks();
+      if (tracks.isEmpty) throw StateError('no camera');
+      newTrack = tracks.first;
+      newTrack.enabled = !camOff;
+      for (final old in stream.getVideoTracks()) {
+        await stream.removeTrack(old);
+        check(g);
+      }
+      await stream.addTrack(newTrack);
+      added = true;
+      check(g);
+      final p = peer;
+      if (p != null) {
+        final pg = peerGeneration;
+        final senders = await p.getSenders();
+        if (peerValid(p, pg)) {
+          for (final sender in senders) {
+            if (sender.track?.kind == 'video') {
+              await sender.replaceTrack(newTrack);
+              check(g);
+            }
+          }
+        }
+      }
+      check(g);
+      video.srcObject = stream;
+      video.muted = true;
+      final previousSource = switchedVideoSource;
+      switchedVideoSource = source;
+      if (previousSource != null) await stopMedia(previousSource);
+    } catch (_) {
+      if (added && newTrack != null) {
+        try { await stream.removeTrack(newTrack); } catch (_) {}
+      }
+      await stopMedia(source);
+      rethrow;
+    }
+  }
+
+  Future<void> flipCamera() async {
+    if (!host || !onStage || !signed || working || ending || processing || switchingCamera || camOff) return;
+    final stream = camera;
+    if (stream == null || stream.getVideoTracks().isEmpty) return;
+    final g = generation;
+    final wasFront = frontCamera;
+    switchingCamera = true;
+    cameraNote = 'جاري تبديل الكاميرا';
+    refresh();
+    try {
+      if (kIsWeb) {
+        // Mobile Safari may not open the other camera while the current
+        // video track is capturing. Release only video, preserving audio.
+        for (final old in stream.getVideoTracks()) {
+          await old.stop();
+          check(g);
+        }
+        await installWebCamera(stream, !wasFront, g);
+        check(g);
+        frontCamera = !wasFront;
+      } else {
+        final isFront = await Helper.switchCamera(stream.getVideoTracks().first);
+        check(g);
+        frontCamera = isFront;
+      }
+      cameraNote = frontCamera ? 'الكاميرا الأمامية مفعّلة' : 'الكاميرا الخلفية مفعّلة';
+    } catch (_) {
+      if (valid(g) && kIsWeb) {
+        try {
+          // If the other camera is unavailable, restore the original one.
+          await installWebCamera(stream, wasFront, g, exact: false);
+          check(g);
+          frontCamera = wasFront;
+          cameraNote = 'تعذّر التبديل • تمت استعادة الكاميرا السابقة';
+        } catch (_) {
+          if (valid(g)) cameraNote = 'تعذّر فتح الكاميرا • أنهِ البث وابدأ مجدداً';
+        }
+      } else if (valid(g)) {
+        cameraNote = 'تعذّر تبديل الكاميرا على هذا الجهاز';
+      }
+    } finally {
+      if (generation == g) {
+        switchingCamera = false;
+        refresh();
+      }
+    }
   }
 
   Future<void> enableViewerAudio() async {
@@ -2971,15 +3080,18 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     final wasHost = host; final token = wasHost ? activeAttempt : attempt;
     activeAttempt = null; attempt = null;
     session = null; final stream = camera; camera = null;
+    final extraVideo = switchedVideoSource; switchedVideoSource = null;
     await signalWatch?.cancel(); signalWatch = null;
     if (rendererReady && !disposed) video.srcObject = null;
     if (stream != null) await stopMedia(stream);
+    if (extraVideo != null) await stopMedia(extraVideo);
     await clearPeer();
     if (id != null) {
       await dropSignal(id, token);
       if (wasHost && closeStage && owner != null) await endStage(id, owner);
     }
     host = false; working = false; processing = false; micOff = false; camOff = false;
+    frontCamera = true; switchingCamera = false; cameraNote = '';
     lastHeartbeat = null; ending = false; note(status);
   }
 
@@ -2990,7 +3102,9 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     final id = session, owner = uid; final wasHost = host;
     final token = wasHost ? activeAttempt : attempt;
     final stream = camera; camera = null;
+    final extraVideo = switchedVideoSource; switchedVideoSource = null;
     if (stream != null) stopMedia(stream);
+    if (extraVideo != null) stopMedia(extraVideo);
     if (id != null) { dropSignal(id, token); if (wasHost && owner != null) endStage(id, owner); }
     clearPeer(); if (rendererReady) video.dispose(); title.dispose(); super.dispose();
   }
@@ -3029,7 +3143,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
               const SizedBox(height: 12),
               AspectRatio(aspectRatio: 16 / 9, child: ClipRRect(borderRadius: BorderRadius.circular(12),
                 child: ColoredBox(color: Colors.black, child: Stack(fit: StackFit.expand, children: [
-                  if (showVideo) RTCVideoView(video, mirror: host,
+                  if (showVideo) RTCVideoView(video, mirror: host && frontCamera,
                     objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain)
                   else Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(active || onStage ? Icons.sensors : Icons.videocam_off_outlined, color: gold, size: 42),
@@ -3062,14 +3176,18 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                     ? ((camera?.getAudioTracks().isEmpty ?? true) ? 'لم يتم العثور على ميكروفون' : (micOff ? 'الميكروفون مكتوم' : 'مسار الميكروفون مفعّل'))
                     : audioNote,
                   textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 13)),
+                if (host && cameraNote.isNotEmpty) Text(cameraNote, textAlign: TextAlign.center,
+                  style: const TextStyle(color: gold, fontSize: 13)),
                 const SizedBox(height: 8),
                 Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
                   if (host) control(micOff ? Icons.mic_off : Icons.mic, micOff ? 'تشغيل الصوت' : 'كتم الصوت', working ? null : () {
                     micOff = !micOff; for (final t in camera?.getAudioTracks() ?? <MediaStreamTrack>[]) { t.enabled = !micOff; } refresh();
                   }),
-                  if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working ? null : () {
+                  if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working || switchingCamera ? null : () {
                     camOff = !camOff; for (final t in camera?.getVideoTracks() ?? <MediaStreamTrack>[]) { t.enabled = !camOff; } refresh();
                   }),
+                  if (host) control(Icons.cameraswitch, switchingCamera ? 'جاري تبديل الكاميرا' : (frontCamera ? 'الكاميرا الخلفية' : 'الكاميرا الأمامية'),
+                    working || processing || switchingCamera || camOff || (camera?.getVideoTracks().isEmpty ?? true) ? null : flipCamera),
                   if (!host) control(Icons.volume_up, audioStarting ? 'جاري تشغيل الصوت' : (audioPlaying ? 'إعادة تشغيل الصوت' : 'تفعيل الصوت'),
                     showVideo && !audioStarting ? enableViewerAudio : null),
                   control(Icons.stop_circle, host ? 'إنهاء البث' : 'مغادرة البث', ending ? null : () => finish(host ? 'انتهى البث' : 'غادرت البث'), danger: true),
