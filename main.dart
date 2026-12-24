@@ -2447,7 +2447,7 @@ class _VipCallPageState extends State<VipCallPage> {
 }
 
 
-// V2.2.9 — server-confirmed live room and connection diagnostics.
+// V2.2.10 — independent mobile video sizing and supported camera zoom.
 
 // The Firestore signaling rules in live_pilot_rules.txt must be merged first.
 class VipLivePilotPage extends StatefulWidget {
@@ -2474,6 +2474,9 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   bool host = false, connected = false, micOff = false, camOff = false;
   bool frontCamera = true, switchingCamera = false;
   String cameraNote = '';
+  double displaySize = 1.0, captureZoom = 1.0;
+  bool fullVideo = false, coverVideo = false, adjustingZoom = false;
+  String zoomNote = '';
   bool disposed = false, processing = false, answerApplied = false;
   bool rendererReady = false, ending = false;
   bool audioReady = false, audioPlaying = false, audioStarting = false;
@@ -2702,6 +2705,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     if (value.isEmpty || value.length > 80) { note('أدخل عنواناً من 1 إلى 80 حرفاً.'); return; }
     final g = ++generation;
     working = true; host = true; frontCamera = true; cameraNote = '';
+    captureZoom = 1.0; zoomNote = ''; adjustingZoom = false;
     note('اسمح باستخدام الكاميرا والميكروفون لبدء البث');
     MediaStream? stream;
     try {
@@ -2966,7 +2970,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   }
 
   Future<void> flipCamera() async {
-    if (!host || !onStage || !signed || working || ending || processing || switchingCamera || camOff) return;
+    if (!host || !onStage || !signed || working || ending || processing || switchingCamera || adjustingZoom || camOff) return;
     final stream = camera;
     if (stream == null || stream.getVideoTracks().isEmpty) return;
     final g = generation;
@@ -2990,6 +2994,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
         check(g);
         frontCamera = isFront;
       }
+      captureZoom = 1.0; zoomNote = '';
       cameraNote = frontCamera ? 'الكاميرا الأمامية مفعّلة' : 'الكاميرا الخلفية مفعّلة';
     } catch (_) {
       if (valid(g) && kIsWeb) {
@@ -3010,6 +3015,57 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
         switchingCamera = false;
         refresh();
       }
+    }
+  }
+
+  Future<void> changeCaptureZoom(double delta) async {
+    if (!alive || !host || !onStage || !signed || ending || working || switchingCamera || adjustingZoom || camOff) return;
+    final tracks = camera?.getVideoTracks();
+    if (tracks == null || tracks.isEmpty) return;
+    final track = tracks.first;
+    final g = generation;
+    adjustingZoom = true;
+    zoomNote = '';
+    refresh();
+    try {
+      double applied;
+      if (kIsWeb) {
+        // Never report a camera zoom as applied when the browser silently
+        // ignores the constraint. A local screen size has separate controls.
+        final current = track.getSettings()['zoom'];
+        if (current is! num) {
+          zoomNote = 'زوم الكاميرا غير متاح في هذا المتصفح • يمكنك تكبير العرض';
+          return;
+        }
+        final target = (current.toDouble() + delta).clamp(0.5, 4.0).toDouble();
+        if ((target - current).abs() < 0.01) { captureZoom = current.toDouble(); return; }
+        await track.applyConstraints({
+          'width': {'ideal': 640}, 'height': {'ideal': 360}, 'frameRate': {'ideal': 24},
+          'zoom': {'exact': target}
+        });
+        check(g);
+        final measured = track.getSettings()['zoom'];
+        if (measured is! num || (measured.toDouble() - target).abs() > 0.1) {
+          if (measured is num) captureZoom = measured.toDouble();
+          zoomNote = 'لم يدعم المتصفح مستوى الزوم المطلوب • تحكم بحجم العرض بدلاً منه';
+          return;
+        }
+        applied = measured.toDouble();
+      } else {
+        final target = (captureZoom + delta).clamp(1.0, 4.0).toDouble();
+        if ((target - captureZoom).abs() < 0.01) return;
+        await Helper.setZoom(track, target);
+        check(g);
+        applied = target;
+      }
+      if (valid(g)) {
+        captureZoom = applied;
+        zoomNote = 'تم تغيير زوم الكاميرا • يؤثر على صورة البث للمشاهد';
+      }
+    } catch (_) {
+      if (valid(g)) zoomNote = 'تعذّر ضبط زوم الكاميرا أو وصل إلى الحد المدعوم • جرّب حجم العرض';
+    } finally {
+      if (generation == g) { adjustingZoom = false; refresh(); }
     }
   }
 
@@ -3092,6 +3148,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     }
     host = false; working = false; processing = false; micOff = false; camOff = false;
     frontCamera = true; switchingCamera = false; cameraNote = '';
+    fullVideo = false; captureZoom = 1.0; adjustingZoom = false; zoomNote = '';
     lastHeartbeat = null; ending = false; note(status);
   }
 
@@ -3116,46 +3173,103 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
       icon: Icon(icon, size: 19), label: Text(label));
 
+  Widget localSizeControls() => Column(children: [
+    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      IconButton(tooltip: 'تصغير حجم العرض على هذا الجهاز', icon: const Icon(Icons.remove_circle_outline, color: gold),
+        onPressed: fullVideo || displaySize <= 0.6 ? null : () {
+          setState(() => displaySize = (displaySize - 0.2).clamp(0.6, 2.0).toDouble());
+        }),
+      Flexible(child: Text('حجم العرض ${(displaySize * 100).round()}٪', textAlign: TextAlign.center,
+        style: const TextStyle(color: gold, fontSize: 13))),
+      IconButton(tooltip: 'تكبير حجم العرض على هذا الجهاز', icon: const Icon(Icons.add_circle_outline, color: gold),
+        onPressed: fullVideo || displaySize >= 2.0 ? null : () {
+          setState(() => displaySize = (displaySize + 0.2).clamp(0.6, 2.0).toDouble());
+        }),
+    ]),
+    Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 4, children: [
+      TextButton.icon(
+        onPressed: () => setState(() => fullVideo = !fullVideo),
+        icon: Icon(fullVideo ? Icons.fullscreen_exit : Icons.fullscreen, color: gold),
+        label: Text(fullVideo ? 'خروج من ملء الشاشة' : 'ملء الشاشة', style: const TextStyle(color: gold))),
+      TextButton.icon(
+        onPressed: () => setState(() => coverVideo = !coverVideo),
+        icon: Icon(coverVideo ? Icons.fit_screen : Icons.crop_free, color: gold),
+        label: Text(coverVideo ? 'عرض الصورة كاملة' : 'ملء الإطار', style: const TextStyle(color: gold))),
+    ]),
+    const Text('حجم العرض خاص بهذا الجهاز فقط', textAlign: TextAlign.center,
+      style: TextStyle(color: Colors.white60, fontSize: 12)),
+  ]);
+
+  Widget cameraZoomControls() {
+    final disabled = working || adjustingZoom || switchingCamera || camOff || ending || (camera?.getVideoTracks().isEmpty ?? true);
+    return Column(children: [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        IconButton(tooltip: 'إبعاد الكاميرا', icon: const Icon(Icons.zoom_out, color: gold),
+          onPressed: disabled ? null : () => changeCaptureZoom(-0.25)),
+        Flexible(child: Text(adjustingZoom ? 'جاري ضبط الزوم' : 'زوم الكاميرا ${captureZoom.toStringAsFixed(2)}×',
+          textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 13))),
+        IconButton(tooltip: 'تقريب الكاميرا', icon: const Icon(Icons.zoom_in, color: gold),
+          onPressed: disabled ? null : () => changeCaptureZoom(0.25)),
+      ]),
+      if (zoomNote.isNotEmpty) Text(zoomNote, textAlign: TextAlign.center,
+        style: const TextStyle(color: Colors.white70, fontSize: 12)),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = fresh(room);
     final roomTitle = room?['title'] as String? ?? 'مسرح مشاهير العرب';
     final showVideo = onStage && rendererReady && video.srcObject != null;
+    final expanded = fullVideo && showVideo;
     return PopScope(canPop: !onStage && !working && !ending,
       child: Scaffold(backgroundColor: ink,
         appBar: AppBar(backgroundColor: const Color(0xff290911),
           title: const Text('بث مشاهير العرب', style: TextStyle(color: gold)),
-          actions: [IconButton(
+          actions: [if (expanded) IconButton(tooltip: 'خروج من ملء الشاشة', icon: const Icon(Icons.fullscreen_exit),
+            onPressed: () => setState(() => fullVideo = false)), IconButton(
             tooltip: 'تحديث الغرفة من Firebase', icon: const Icon(Icons.refresh),
             onPressed: checkingRoom || initializing || working || ending ? null
                 : () { if (ready && member) { checkRoom(); } else { initialize(); } },
           )]),
-        body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900),
-          child: ListView(padding: const EdgeInsets.all(14), children: [
-            _AuroraFrame(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [Icon(connected ? Icons.sensors : Icons.live_tv, color: gold), const SizedBox(width: 8),
+        body: SafeArea(child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: expanded ? double.infinity : 900),
+          child: ListView(padding: EdgeInsets.all(expanded ? 4 : 14), children: [
+            _AuroraFrame(padding: EdgeInsets.all(expanded ? 4 : 12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Offstage(offstage: expanded, child: Row(children: [Icon(connected ? Icons.sensors : Icons.live_tv, color: gold), const SizedBox(width: 8),
                 Expanded(child: Text(active || onStage ? roomTitle : 'مسرح مشاهير العرب',
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: gold, fontWeight: FontWeight.bold, fontSize: 20))),
                 if (connected) Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                   decoration: BoxDecoration(color: const Color(0xffb71030), borderRadius: BorderRadius.circular(14)),
                   child: const Text('LIVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-              ]),
-              const SizedBox(height: 12),
-              AspectRatio(aspectRatio: 16 / 9, child: ClipRRect(borderRadius: BorderRadius.circular(12),
+              ])),
+              SizedBox(height: expanded ? 0 : 12),
+              LayoutBuilder(builder: (context, constraints) {
+                final screen = MediaQuery.sizeOf(context);
+                final phone = screen.width < 600;
+                final base = constraints.maxWidth * (phone && showVideo ? 0.85 : 9 / 16);
+                final height = expanded ? (screen.height - MediaQuery.paddingOf(context).vertical - 180).clamp(160.0, screen.height).toDouble()
+                    : (base * (showVideo ? displaySize : 1)).clamp(130.0, screen.height * 0.82).toDouble();
+                return SizedBox(height: height, child: ClipRRect(borderRadius: BorderRadius.circular(12),
                 child: ColoredBox(color: Colors.black, child: Stack(fit: StackFit.expand, children: [
                   if (showVideo) RTCVideoView(video, mirror: host && frontCamera,
-                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain)
+                    objectFit: coverVideo ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain)
                   else Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(active || onStage ? Icons.sensors : Icons.videocam_off_outlined, color: gold, size: 42),
                     const SizedBox(height: 8), Text(active || onStage ? 'بانتظار اتصال الفيديو' : 'لا يوجد بث الآن', style: const TextStyle(color: Colors.white70)),
                   ])),
                   if (host && onStage) Positioned(bottom: 8, left: 8, child: DecoratedBox(decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
                     child: Padding(padding: const EdgeInsets.all(5), child: Text(connected ? 'صورتك • مشاهد متصل' : 'معاينة الكاميرا', style: const TextStyle(color: gold))))),
-                ])))),
+                ]))));
+              }),
+              if (showVideo) localSizeControls(),
+              if (showVideo && host) cameraZoomControls(),
+              if (expanded && !host && onStage) control(Icons.volume_up, audioStarting ? 'جاري تشغيل الصوت' : (audioPlaying ? 'إعادة تشغيل الصوت' : 'تفعيل الصوت'),
+                !audioStarting ? enableViewerAudio : null),
+              if (!expanded) ...[
               const SizedBox(height: 12),
               Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 8),
-              Text('V2.2.9 • $roomNote', textAlign: TextAlign.center,
+              Text('V2.2.10 • $roomNote', textAlign: TextAlign.center,
                 style: const TextStyle(color: gold, fontSize: 13)),
               if (onStage) ...[
                 const SizedBox(height: 5),
@@ -3183,11 +3297,11 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                   if (host) control(micOff ? Icons.mic_off : Icons.mic, micOff ? 'تشغيل الصوت' : 'كتم الصوت', working ? null : () {
                     micOff = !micOff; for (final t in camera?.getAudioTracks() ?? <MediaStreamTrack>[]) { t.enabled = !micOff; } refresh();
                   }),
-                  if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working || switchingCamera ? null : () {
+                  if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working || switchingCamera || adjustingZoom ? null : () {
                     camOff = !camOff; for (final t in camera?.getVideoTracks() ?? <MediaStreamTrack>[]) { t.enabled = !camOff; } refresh();
                   }),
                   if (host) control(Icons.cameraswitch, switchingCamera ? 'جاري تبديل الكاميرا' : (frontCamera ? 'الكاميرا الخلفية' : 'الكاميرا الأمامية'),
-                    working || processing || switchingCamera || camOff || (camera?.getVideoTracks().isEmpty ?? true) ? null : flipCamera),
+                    working || processing || switchingCamera || adjustingZoom || camOff || (camera?.getVideoTracks().isEmpty ?? true) ? null : flipCamera),
                   if (!host) control(Icons.volume_up, audioStarting ? 'جاري تشغيل الصوت' : (audioPlaying ? 'إعادة تشغيل الصوت' : 'تفعيل الصوت'),
                     showVideo && !audioStarting ? enableViewerAudio : null),
                   control(Icons.stop_circle, host ? 'إنهاء البث' : 'مغادرة البث', ending ? null : () => finish(host ? 'انتهى البث' : 'غادرت البث'), danger: true),
@@ -3203,10 +3317,13 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                 if (active && room?['host'] == uid) const Text('إذا كانت لديك جلسة سابقة، انتظر انتهاء مهلة الغرفة ثم أعد المحاولة.', textAlign: TextAlign.center),
               ],
               if (!ready && !working && !onStage) TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('العودة للحساب أو القائمة')),
+              ],
             ])),
-            const SizedBox(height: 12),
-            const Text('مرحلة اختبار خاصة بالأعضاء: مضيف واحد ومشاهد واحد. لا تسجيل أو حفظ للفيديو، ولا هدايا أو مدفوعات.',
-              textAlign: TextAlign.center, style: TextStyle(color: Colors.white60, fontSize: 13)),
+            if (!expanded) ...[
+              const SizedBox(height: 12),
+              const Text('مرحلة اختبار خاصة بالأعضاء: مضيف واحد ومشاهد واحد. لا تسجيل أو حفظ للفيديو، ولا هدايا أو مدفوعات.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.white60, fontSize: 13)),
+            ],
           ]))))));
   }
 }
