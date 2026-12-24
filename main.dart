@@ -10,6 +10,7 @@ import 'package:record/record.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'news.dart';
+import 'vip_reels.dart';
 import 'live_audio_stub.dart' if (dart.library.html) 'live_audio_web.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -181,6 +182,7 @@ class _ShellState extends State<Shell> {
     'القناة التلفزيونية': Icons.tv,
     'المحادثات Chat': Icons.chat,
     'المحادثات الخاصة': Icons.lock_outline,
+    'VIP Reels': Icons.video_library_outlined,
   };
 
   Widget panel(Widget child) => Container(
@@ -232,6 +234,10 @@ class _ShellState extends State<Shell> {
   }
 
   void detail(String name) {
+    if (name == 'VIP Reels') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VipReelsPage()));
+      return;
+    }
     if (name == 'المحادثات الخاصة') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VipPrivateInbox()));
       return;
@@ -750,6 +756,7 @@ class _ShellState extends State<Shell> {
         appBar: AppBar(
           backgroundColor: const Color(0xff20070c),
           actions: [
+            IconButton(icon: const Icon(Icons.video_library_outlined,color:gold),tooltip:'VIP Reels',onPressed:()=>detail('VIP Reels')),
             IconButton(
               icon: const Icon(
                 Icons.account_circle,
@@ -3397,6 +3404,11 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                     Icon(active || onStage ? Icons.sensors : Icons.videocam_off_outlined, color: gold, size: 42),
                     const SizedBox(height: 8), Text(active || onStage ? 'بانتظار اتصال الفيديو' : 'لا يوجد بث الآن', style: const TextStyle(color: Colors.white70)),
                   ])),
+                  if (onStage) Positioned(top: 8, right: 8, child: DecoratedBox(
+                    decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(16), border: Border.all(color: gold)),
+                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), child: Row(mainAxisSize: MainAxisSize.min,children:[
+                      const Icon(Icons.people_alt_outlined,color:gold,size:18), const SizedBox(width:5),
+                      Text('المشاهدون: ${connected ? 1 : 0}',style:const TextStyle(color:gold,fontWeight:FontWeight.bold))])))),
                   if (host && onStage) Positioned(bottom: 8, left: 8, child: DecoratedBox(decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(6)),
                     child: Padding(padding: const EdgeInsets.all(5), child: Text(connected ? 'صورتك • مشاهد متصل' : 'معاينة الكاميرا', style: const TextStyle(color: gold))))),
                 ]))));
@@ -3409,7 +3421,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
               const SizedBox(height: 12),
               Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 8),
-              Text('V2.2.11 • $roomNote', textAlign: TextAlign.center,
+              Text('V2.2.12 • $roomNote', textAlign: TextAlign.center,
                 style: const TextStyle(color: gold, fontSize: 13)),
               if (onStage) ...[
                 const SizedBox(height: 5),

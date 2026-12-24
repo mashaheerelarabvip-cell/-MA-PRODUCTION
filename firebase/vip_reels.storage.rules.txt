@@ -1,0 +1,26 @@
+// FUTURE ONLY: merge inside match /b/{bucket}/o with rules_version = '2'.
+// Cross-service rules permit only two Firestore document reads per evaluation.
+// A TRUSTED backend must synchronously maintain vipReelStorageGrantsV1/{uid}
+// from chatAccess/chatSanctions/chatAdmins, including revocations. Clients cannot
+// write that collection. With no grant, this policy fails closed.
+function reelGrant() {
+  return firestore.get(/databases/(default)/documents/vipReelStorageGrantsV1/$(request.auth.uid)).data;
+}
+function reelStorageMember() {
+  return request.auth != null && request.auth.token.email_verified == true
+    && reelGrant().enabled == true && reelGrant().banned == false;
+}
+match /vipReelsV1/{uid}/{postId}/video.mp4 {
+  function post() { return firestore.get(/databases/(default)/documents/vipReelsV1/$(postId)).data; }
+  function validPost() { return post().owner == uid && post().kind == 'video'; }
+  allow get: if reelStorageMember() && validPost()
+    && (post().status == 'approved' ||
+      ((request.auth.uid == uid || reelGrant().admin == true) && post().status != 'removed'));
+  allow list: if false;
+  allow create: if reelStorageMember() && request.auth.uid == uid && validPost()
+    && post().status == 'uploading' && reelGrant().muted == false
+    && request.resource.size > 0 && request.resource.size <= 15 * 1024 * 1024
+    && request.resource.contentType == 'video/mp4';
+  allow update: if false;
+  allow delete: if reelStorageMember() && validPost() && (request.auth.uid == uid || reelGrant().admin == true);
+}

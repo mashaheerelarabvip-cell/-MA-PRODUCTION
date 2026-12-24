@@ -1,0 +1,119 @@
+// MERGE only these functions and match blocks inside match /databases/{database}/documents.
+// Do not replace the existing chat/calls/live rules. Firestore rules are OR-combined;
+// remove any broader allow covering these collections if present.
+
+function reelVerified() {
+  return request.auth != null && request.auth.token.email_verified == true;
+}
+function reelMember() {
+  return reelVerified()
+    && exists(/databases/$(database)/documents/chatAccess/$(request.auth.uid))
+    && get(/databases/$(database)/documents/chatAccess/$(request.auth.uid)).data.enabled == true
+    && (!exists(/databases/$(database)/documents/chatSanctions/$(request.auth.uid))
+      || get(/databases/$(database)/documents/chatSanctions/$(request.auth.uid)).data.mode != 'ban');
+}
+function reelWrite() {
+  return reelMember()
+    && (!exists(/databases/$(database)/documents/chatSanctions/$(request.auth.uid))
+      || get(/databases/$(database)/documents/chatSanctions/$(request.auth.uid)).data.mode != 'mute');
+}
+function reelAdmin() {
+  return reelMember() && exists(/databases/$(database)/documents/chatAdmins/$(request.auth.uid))
+    && get(/databases/$(database)/documents/chatAdmins/$(request.auth.uid)).data.enabled == true;
+}
+function reelApproved(postId) {
+  return reelMember()
+    && exists(/databases/$(database)/documents/vipReelsV1/$(postId))
+    && get(/databases/$(database)/documents/vipReelsV1/$(postId)).data.status == 'approved';
+}
+function reelShape(d) {
+  return d.keys().hasAll(['owner','kind','caption','photo','status','createdAt','updatedAt'])
+    && d.keys().hasOnly(['owner','kind','caption','photo','status','createdAt','updatedAt'])
+    && d.owner is string && d.owner.size() > 0 && d.owner.size() <= 128
+    && d.caption is string && d.caption.size() <= 300
+    && d.photo is string && d.photo.size() <= 220000
+    && d.createdAt is timestamp && d.updatedAt is timestamp
+    && d.status in ['uploading','pending','approved','rejected','removed']
+    && ((d.kind == 'photo' && ((d.photo.size() > 0 && d.status in ['pending','approved','rejected']) ||
+      (d.status == 'removed' && d.photo == ''))) ||
+      (d.kind == 'video' && d.photo == ''));
+}
+match /vipReelsV1/{postId} {
+  allow get: if reelMember() &&
+    (resource.data.status == 'approved' || resource.data.owner == request.auth.uid || reelAdmin());
+  allow list: if request.query.limit <= 20 && reelMember() &&
+    (resource.data.status == 'approved' || resource.data.owner == request.auth.uid || reelAdmin());
+  allow create: if reelWrite() && reelShape(request.resource.data)
+    && request.resource.data.owner == request.auth.uid
+    && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+    && ((request.resource.data.kind == 'photo' && request.resource.data.status == 'pending')
+      || (request.resource.data.kind == 'video' && request.resource.data.status == 'uploading'));
+  allow update: if reelMember() && reelShape(request.resource.data)
+    && request.resource.data.owner == resource.data.owner
+    && request.resource.data.kind == resource.data.kind
+    && request.resource.data.createdAt == resource.data.createdAt
+    && request.resource.data.updatedAt == request.time
+    && resource.data.status != 'removed'
+    && (
+      (request.resource.data.status == 'removed' && request.resource.data.photo == '' && request.resource.data.caption == ''
+        && (request.auth.uid == resource.data.owner || reelAdmin()))
+      || (reelWrite() && request.auth.uid == resource.data.owner
+        && request.resource.data.status == 'pending'
+        && request.resource.data.photo == resource.data.photo
+        && ((resource.data.status == 'uploading' && resource.data.kind == 'video'
+              && request.resource.data.caption == resource.data.caption)
+          || resource.data.status in ['pending','approved','rejected']))
+      || (reelAdmin() && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved','rejected']
+        && request.resource.data.photo == resource.data.photo
+        && request.resource.data.caption == resource.data.caption)
+    );
+  allow delete: if false; // soft removal clears the photo and caption; child records become inaccessible.
+  match /likes/{uid} {
+    allow get, list: if reelApproved(postId);
+    allow create: if reelApproved(postId) && reelWrite() && request.auth.uid == uid
+      && request.resource.data.keys().hasOnly(['createdAt'])
+      && request.resource.data.createdAt == request.time;
+    allow delete: if reelMember() && request.auth.uid == uid;
+    allow update: if false;
+  }
+  match /comments/{commentId} {
+    allow get: if reelApproved(postId);
+    allow list: if request.query.limit <= 50 && reelApproved(postId);
+    allow create: if reelApproved(postId) && reelWrite()
+      && request.resource.data.keys().hasOnly(['owner','text','createdAt'])
+      && request.resource.data.owner == request.auth.uid
+      && request.resource.data.text is string && request.resource.data.text.size() > 0
+      && request.resource.data.text.size() <= 300 && request.resource.data.createdAt == request.time;
+    allow delete: if reelMember() && (resource.data.owner == request.auth.uid || reelAdmin());
+    allow update: if false;
+  }
+}
+match /vipReelReportsV1/{reportId} {
+  allow get: if reelAdmin();
+  allow list: if request.query.limit <= 50 && reelAdmin();
+  allow create: if reelMember()
+    && request.resource.data.keys().hasOnly(['postId','reporter','reason','createdAt'])
+    && request.resource.data.reporter == request.auth.uid
+    && request.resource.data.postId is string && request.resource.data.postId.size() <= 128
+    && reportId == request.resource.data.postId + '_' + request.auth.uid
+    && reelApproved(request.resource.data.postId)
+    && request.resource.data.reason is string && request.resource.data.reason.size() > 0
+    && request.resource.data.reason.size() <= 200 && request.resource.data.createdAt == request.time;
+  allow delete: if reelAdmin();
+  allow update: if false;
+}
+match /vipReelFollowsV1/{uid}/members/{target} {
+  allow get, list: if reelMember() && request.auth.uid == uid;
+  allow create: if reelWrite() && request.auth.uid == uid && uid != target
+    && request.resource.data.keys().hasOnly(['target','createdAt'])
+    && request.resource.data.target == target
+    && request.resource.data.createdAt == request.time
+    && exists(/databases/$(database)/documents/chatAccess/$(target))
+    && get(/databases/$(database)/documents/chatAccess/$(target)).data.enabled == true;
+  allow delete: if reelMember() && request.auth.uid == uid;
+  allow update: if false;
+}
+
+// Server-only future video grants; no client or administrator app may write these.
+match /vipReelStorageGrantsV1/{uid} { allow read, write: if false; }
