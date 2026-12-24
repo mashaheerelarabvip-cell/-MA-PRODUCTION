@@ -2,8 +2,6 @@ name: MA Production Web Build
 
 on:
   workflow_dispatch:
-  push:
-    branches: [fix/mobile-video-sizing-v2210]
 
 permissions:
   contents: read
