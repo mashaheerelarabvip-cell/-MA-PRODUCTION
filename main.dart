@@ -2447,7 +2447,7 @@ class _VipCallPageState extends State<VipCallPage> {
 }
 
 
-// V2.2.8 — live audio playback and track status.
+// V2.2.9 — server-confirmed live room and connection diagnostics.
 
 // The Firestore signaling rules in live_pilot_rules.txt must be merged first.
 class VipLivePilotPage extends StatefulWidget {
@@ -2466,16 +2466,25 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   StreamSubscription? stageWatch, signalWatch, authWatch;
   Timer? clock;
   RTCPeerConnection? peer;
-  MediaStream? camera;
+  MediaStream? camera, switchedVideoSource;
   Map<String, dynamic>? room;
   String? session, uid, attempt, activeAttempt;
   String message = 'جاري التحقق من صلاحيات البث';
   bool ready = false, member = false, mayHost = false, working = false;
   bool host = false, connected = false, micOff = false, camOff = false;
+  bool frontCamera = true, switchingCamera = false;
+  String cameraNote = '';
   bool disposed = false, processing = false, answerApplied = false;
   bool rendererReady = false, ending = false;
   bool audioReady = false, audioPlaying = false, audioStarting = false;
   String audioNote = 'بانتظار مسار الصوت';
+  String roomNote = 'بانتظار التحقق من Firebase';
+  String signalNote = 'بانتظار بدء الاتصال';
+  bool checkingRoom = false, initializing = false;
+  bool videoTrackReady = false, videoFrameReady = false;
+  DateTime? lastRoomCheck;
+  int roomRevision = 0;
+  int audioTracks = 0, videoTracks = 0;
   int generation = 0, peerGeneration = 0;
   DateTime? peerSince, lastHeartbeat, disconnectedAt;
   bool get alive => mounted && !disposed;
@@ -2499,46 +2508,163 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     initialize();
   }
 
-  Future<void> initialize() async {
+  String errorCode(Object error) {
+    if (error is FirebaseException) return error.code;
+    if (error is TimeoutException) return 'timeout';
+    if (error is StateError) {
+      const known = {'ended', 'busy', 'seat occupied', 'no camera', 'invalid SDP', 'no ICE candidates',
+        'ICE timeout', 'invalid offer', 'missing answer', 'left', 'closed', 'session closed', 'peer closed'};
+      final detail = error.message.toString();
+      return known.contains(detail) ? detail : 'state-error';
+    }
+    return 'connection-error';
+  }
+
+  Future<bool> hostGrant(String collection, String userId) async {
     try {
-      await video.initialize();
-      rendererReady = true;
-      video.onFirstFrameRendered = refresh;
+      final grant = await db.collection(collection).doc(userId)
+          .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
+      return grant.data()?['enabled'] == true;
+    } catch (_) {
+      // An inaccessible host-only document must not block an authorized viewer.
+      // A host role is granted only after a successful positive server read.
+      return false;
+    }
+  }
+
+  Future<void> initialize() async {
+    if (initializing || !alive || onStage) return;
+    initializing = true;
+    note('جاري التحقق من صلاحيات البث');
+    try {
+      if (!rendererReady) {
+        await video.initialize();
+        rendererReady = true;
+        video.onFirstFrameRendered = () {
+          if (!host && onStage) videoFrameReady = true;
+          refresh();
+        };
+      }
       if (!alive) { await video.dispose(); return; }
       final u = auth.currentUser;
       if (u == null || !u.emailVerified) {
         note('سجّل الدخول بحساب موثّق بالبريد أولاً.'); return;
       }
       uid = u.uid;
+      await authWatch?.cancel();
       authWatch = auth.idTokenChanges().listen((user) {
-        if (user?.uid != uid || user?.emailVerified != true) { member = false; mayHost = false; finish('تم تسجيل الخروج'); }
+        if (user?.uid != uid || user?.emailVerified != true) {
+          member = false; mayHost = false; ready = false; room = null; roomRevision++;
+          stageWatch?.cancel(); stageWatch = null;
+          finish('تم تسجيل الخروج', closeStage: false);
+        }
       });
-      final access = await db.collection('chatAccess').doc(uid).get();
-      final sanction = await db.collection('chatSanctions').doc(uid).get();
+      final access = await db.collection('chatAccess').doc(u.uid)
+          .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
+      final sanction = await db.collection('chatSanctions').doc(u.uid)
+          .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
       if (!alive || !signed) return;
       member = access.data()?['enabled'] == true && sanction.data()?['mode'] != 'ban';
-      if (!member) { note('يلزم إذن مجتمع الأعضاء من الإدارة للمشاركة في تجربة البث.'); return; }
-      final admin = await db.collection('chatAdmins').doc(uid).get();
-      final liveGrant = await db.collection('vipLiveAccess').doc(uid).get();
-      if (!alive || !signed) return;
-      mayHost = (admin.data()?['enabled'] == true || liveGrant.data()?['enabled'] == true)
-          && sanction.data()?['mode'] != 'mute';
+      if (!member) { ready = false; note('يلزم إذن مجتمع الأعضاء من الإدارة للمشاركة في تجربة البث.'); return; }
       ready = true;
       note('جاهز • تجربة بث بين مضيف ومشاهد واحد');
-      stageWatch = stage.snapshots().listen((s) {
-        room = s.data();
-        if (session != null && !working && !ending &&
-            (room?['session'] != session || room?['state'] != 'active')) {
-          finish('انتهت غرفة البث', closeStage: false);
+      watchRoom();
+      clock ??= Timer.periodic(const Duration(seconds: 3), (_) { tick(); });
+      // Viewer discovery is independent of the optional host-only grants.
+      final grants = Future.wait([hostGrant('chatAdmins', u.uid), hostGrant('vipLiveAccess', u.uid)]);
+      await checkRoom();
+      final roles = await grants;
+      if (!alive || !signed || !member) return;
+      mayHost = roles.any((enabled) => enabled) && sanction.data()?['mode'] != 'mute';
+      refresh();
+    } catch (error) {
+      ready = false; member = false; mayHost = false; room = null; roomRevision++;
+      note('تعذّر تهيئة البث: ${errorCode(error)}. تحقق من الإنترنت وصلاحيات Firebase.');
+    } finally {
+      initializing = false;
+      refresh();
+    }
+  }
+
+  void acceptRoom(DocumentSnapshot<Map<String, dynamic>> snapshot) {
+    if (!alive || !signed || !member || snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) return;
+    roomRevision++;
+    room = snapshot.data();
+    final t = room?['updatedAt'];
+    if (fresh(room)) {
+      final seconds = t is Timestamp ? DateTime.now().difference(t.toDate()).inSeconds : 0;
+      final age = seconds < 0 ? 0 : seconds;
+      roomNote = room?['host'] == uid
+          ? 'Firebase: الغرفة نشطة لهذا الحساب • آخر تحديث منذ ${age} ث'
+          : 'Firebase: تم العثور على بث نشط • آخر تحديث منذ ${age} ث';
+    } else if (room?['state'] == 'active') {
+      roomNote = t is Timestamp
+          ? 'Firebase: الغرفة موجودة لكن آخر تحديث قديم • أبقِ شاشة المضيف مفتوحة'
+          : 'Firebase: الغرفة موجودة لكن وقت تحديثها غير مكتمل';
+    } else {
+      roomNote = 'Firebase: لا توجد غرفة بث نشطة';
+    }
+    if (session != null && !working && !ending &&
+        (room?['session'] != session || room?['state'] != 'active')) {
+      finish('انتهت غرفة البث', closeStage: false);
+    }
+    refresh();
+  }
+
+  void watchRoom() {
+    if (stageWatch != null || !alive || !member || !signed) return;
+    stageWatch = stage.snapshots(includeMetadataChanges: true).listen(acceptRoom, onError: (Object error) {
+      stageWatch?.cancel(); stageWatch = null;
+      roomNote = 'Firebase: تعذّر متابعة الغرفة (${errorCode(error)})';
+      roomRevision++;
+      if (!onStage) room = null;
+      if (error is FirebaseException && error.code == 'permission-denied') {
+        room = null;
+        if (onStage) finish('لم يعد هذا الحساب يستطيع قراءة الغرفة', closeStage: false);
+      }
+      refresh();
+    });
+  }
+
+  Future<void> checkRoom() async {
+    if (checkingRoom || !alive || !ready || !member || !signed || ending) return;
+    checkingRoom = true;
+    lastRoomCheck = DateTime.now();
+    roomNote = 'جاري قراءة الغرفة مباشرة من Firebase';
+    refresh();
+    final revision = roomRevision;
+    try {
+      final snapshot = await stage.get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 10));
+      if (!alive || !signed || !member) return;
+      // A newer listener event takes precedence over this request.
+      if (revision == roomRevision) acceptRoom(snapshot);
+      watchRoom();
+    } catch (error) {
+      if (!alive || !signed || !member) return;
+      if (revision == roomRevision) {
+        roomNote = 'Firebase: تعذّر قراءة الغرفة (${errorCode(error)})';
+        if (!onStage) room = null;
+        if (error is FirebaseException && error.code == 'permission-denied') {
+          room = null;
+          if (onStage) await finish('تعذّر الوصول إلى غرفة البث', closeStage: false);
         }
-        refresh();
-      }, onError: (Object _) { member = false; ready = false; finish('تعذّر الوصول إلى غرفة البث'); });
-      clock = Timer.periodic(const Duration(seconds: 3), (_) { tick(); });
-    } catch (_) { note('تعذّر تهيئة البث. تأكد من صلاحيات Firebase وقواعد البث.'); }
+      }
+    } finally {
+      checkingRoom = false;
+      refresh();
+    }
   }
 
   Future<void> tick() async {
-    if (!alive || ending || !onStage || working) { refresh(); return; }
+    if (!alive || ending || working) { refresh(); return; }
+    if (!onStage) {
+      if (ready && member && signed && !fresh(room) &&
+          (lastRoomCheck == null || DateTime.now().difference(lastRoomCheck!) > const Duration(seconds: 12))) {
+        await checkRoom();
+      }
+      refresh(); return;
+    }
     if (!signed) { await finish('انتهت صلاحية الحساب'); return; }
     final id = session!;
     final now = DateTime.now();
@@ -2550,10 +2676,15 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
           if (snap.data()?['session'] != id || snap.data()?['state'] != 'active') throw StateError('ended');
           tx.update(stage, {'updatedAt': FieldValue.serverTimestamp()});
         });
-      } catch (_) { if (session == id) await finish('توقف البث أو أُلغيت الصلاحية'); return; }
+      } catch (error) { if (session == id) await finish('توقف تحديث البث: ${errorCode(error)}'); return; }
     }
-    if (!host && !fresh(room)) { await finish('انقطع المضيف أو انتهت الغرفة', closeStage: false); return; }
-    if (peerSince != null && !connected && now.difference(peerSince!) > const Duration(seconds: 45)) {
+    if (!host && !fresh(room)) {
+      if (checkingRoom) return;
+      await checkRoom();
+      if (session == id && !fresh(room)) await finish('انقطع المضيف أو انتهت الغرفة', closeStage: false);
+      return;
+    }
+    if (peerSince != null && !connected && now.difference(peerSince!) > const Duration(seconds: 60)) {
       if (host) { await releaseViewer('تعذّر اتصال المشاهد • بانتظار مشاهد جديد'); }
       else { await finish('تعذّر الاتصال • جرّب شبكة أخرى أو إعداد TURN', closeStage: false); }
       return;
@@ -2566,11 +2697,12 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   }
 
   Future<void> startHost() async {
-    if (!ready || !mayHost || working || onStage || fresh(room) || !signed) return;
+    if (!ready || !mayHost || working || checkingRoom || onStage || fresh(room) || !signed) return;
     final value = title.text.trim();
     if (value.isEmpty || value.length > 80) { note('أدخل عنواناً من 1 إلى 80 حرفاً.'); return; }
     final g = ++generation;
-    working = true; host = true; note('اسمح باستخدام الكاميرا والميكروفون لبدء البث');
+    working = true; host = true; frontCamera = true; cameraNote = '';
+    note('اسمح باستخدام الكاميرا والميكروفون لبدء البث');
     MediaStream? stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -2595,15 +2727,17 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       if (!valid(g)) { await endStage(id, uid!); return; }
       session = id; lastHeartbeat = DateTime.now();
       room = {'host': uid, 'session': id, 'title': value, 'state': 'active', 'updatedAt': Timestamp.now()};
+      roomNote = 'Firebase: تم حفظ الغرفة بنجاح';
+      signalNote = 'بانتظار طلب المشاهد';
       watchSignal(id, g); note('الكاميرا جاهزة • بانتظار مشاهد');
-    } catch (_) {
+    } catch (error) {
       if (stream != null && camera != stream) await stopMedia(stream);
-      if (valid(g)) await finish('لم يبدأ البث. افحص صلاحية الكاميرا والميكروفون والإدارة.');
+      if (valid(g)) await finish('لم يبدأ البث: ${errorCode(error)}. افحص الكاميرا والميكروفون والإدارة.');
     } finally { if (alive) { working = false; refresh(); } }
   }
 
   Future<void> joinViewer() async {
-    if (!member || !ready || working || onStage || !fresh(room) || !signed || room?['host'] == uid) return;
+    if (!member || !ready || working || checkingRoom || onStage || !fresh(room) || !signed || room?['host'] == uid) return;
     final id = room?['session']; final roomHost = room?['host'];
     if (id is! String || roomHost is! String) return;
     final g = ++generation;
@@ -2620,25 +2754,32 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       });
       if (!valid(g)) { await dropSignal(id, token); return; }
       attempt = token; session = id; peerSince = DateTime.now();
+      signalNote = 'Firebase: تم إرسال طلب المشاهدة';
       watchSignal(id, g); note('بانتظار اتصال المضيف • لن تُفتح كاميرتك أو ميكروفونك');
-    } catch (_) { if (valid(g)) note('تعذّر الانضمام. المقعد قد يكون مشغولاً أو البث انتهى.'); }
+    } catch (error) { if (valid(g)) note('تعذّر الانضمام: ${errorCode(error)}. اضغط تحديث الغرفة وحاول مجدداً.'); }
     finally { if (alive) { working = false; refresh(); } }
   }
 
   void watchSignal(String id, int g) {
     signalWatch?.cancel();
-    signalWatch = signal(id).snapshots().asyncMap((snapshot) async {
-      if (!valid(g) || session != id) return;
+    signalWatch = signal(id).snapshots(includeMetadataChanges: true).asyncMap((snapshot) async {
+      if (!valid(g) || session != id || snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) return;
       final data = snapshot.data();
       if (data == null) {
         if (snapshot.metadata.isFromCache) return;
         if (host) {
           if (peer != null) await clearPeer();
           activeAttempt = null;
+          signalNote = 'بانتظار طلب المشاهد';
           if (valid(g)) note('الكاميرا جاهزة • بانتظار مشاهد');
         } else { await finish('انتهت جلسة المشاهدة', closeStage: false); }
         return;
       }
+      final signalState = data['state'];
+      if (signalState == 'waiting') signalNote = 'تم استلام طلب المشاهدة';
+      if (signalState == 'offered') signalNote = 'تم إرسال عرض الاتصال';
+      if (signalState == 'answered') signalNote = 'تم تبادل معلومات الاتصال';
+      refresh();
       if (host && activeAttempt != null && data['attempt'] != activeAttempt) {
         await clearPeer(); activeAttempt = null;
       }
@@ -2646,7 +2787,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       if (host && data['state'] == 'waiting' && peer == null) {
         processing = true; activeAttempt = data['attempt'] as String;
         try { await offerViewer(id, g, data['viewer'] as String, activeAttempt!); }
-        catch (_) { if (valid(g)) await releaseViewer('تعذّر إنشاء الاتصال • بانتظار مشاهد جديد'); }
+        catch (error) { if (valid(g)) await releaseViewer('تعذّر إنشاء الاتصال: ${errorCode(error)}'); }
         finally { processing = false; }
       } else if (host && data['state'] == 'answered' && peer != null && !answerApplied) {
         processing = true;
@@ -2655,19 +2796,19 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
           final sdp = data['answer']; if (sdp is! String || sdp.isEmpty) throw StateError('missing answer');
           await p.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
           checkPeer(p, pg); answerApplied = true;
-        } catch (_) { if (valid(g)) await releaseViewer('تعذّر ربط المشاهد'); }
+        } catch (error) { if (valid(g)) await releaseViewer('تعذّر ربط المشاهد: ${errorCode(error)}'); }
         finally { processing = false; }
       } else if (!host && data['state'] == 'offered' && peer == null) {
         processing = true;
         try { await answerHost(id, g, data['offer'] as String); }
-        catch (_) { if (valid(g)) await finish('تعذّر استقبال البث', closeStage: false); }
+        catch (error) { if (valid(g)) await finish('تعذّر استقبال البث: ${errorCode(error)}', closeStage: false); }
         finally { processing = false; }
       }
-    }).listen((_) {}, onError: (Object _) { if (valid(g)) finish('تعذّر الوصول إلى جلسة البث'); });
+    }).listen((_) {}, onError: (Object error) { if (valid(g)) finish('تعذّر الوصول إلى جلسة البث: ${errorCode(error)}'); });
   }
 
   Future<RTCPeerConnection> createPeer(int g) async {
-    final p = await createPeerConnection({'iceServers': [{'urls': 'stun:stun.l.google.com:19302'}]});
+    final p = await createPeerConnection({'sdpSemantics': 'unified-plan', 'iceServers': [{'urls': 'stun:stun.l.google.com:19302'}]});
     if (!valid(g)) { await p.close(); await p.dispose(); throw StateError('closed'); }
     peer = p; final pg = ++peerGeneration;
     peerSince = DateTime.now(); answerApplied = false; connected = false; disconnectedAt = null;
@@ -2675,27 +2816,47 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       if (!peerValid(p, pg)) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         connected = true; disconnectedAt = null;
-        note(host ? 'بث مباشر • مشاهد واحد متصل' : 'متصل بالبث المباشر');
+        signalNote = 'تم إنشاء اتصال WebRTC';
+        note(host ? 'بث مباشر • مشاهد واحد متصل' : 'تم الاتصال • بانتظار وصول الصوت والصورة');
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         connected = false; disconnectedAt ??= DateTime.now(); note('انقطع الاتصال • جاري التحقق');
       } else { note('جاري الاتصال بالبث'); }
     };
-    if (!host) p.onTrack = (event) {
-      if (!peerValid(p, pg) || event.streams.isEmpty) return;
-      final incoming = event.streams.first;
-      final wasReady = audioReady;
-      // Reattach after each track event: audio can arrive after video.
-      video.srcObject = incoming;
-      audioReady = incoming.getAudioTracks().isNotEmpty;
-      if (kIsWeb) video.muted = !audioPlaying;
-      if (!wasReady && audioReady) {
-        audioNote = kIsWeb ? 'وصل مسار الصوت • اضغط تفعيل الصوت' : 'وصل مسار الصوت';
+    if (!host) {
+      void attach(MediaStream incoming) {
+        if (!peerValid(p, pg)) return;
+        final nextAudio = incoming.getAudioTracks().length;
+        final nextVideo = incoming.getVideoTracks().length;
+        final wasReady = audioReady;
+        if (video.srcObject?.id != incoming.id || audioTracks != nextAudio || videoTracks != nextVideo) {
+          video.srcObject = incoming;
+        }
+        audioTracks = nextAudio; videoTracks = nextVideo;
+        audioReady = nextAudio > 0; videoTrackReady = nextVideo > 0;
+        if (kIsWeb) video.muted = !audioPlaying;
+        if (!wasReady && audioReady) {
+          audioNote = kIsWeb ? 'وصل مسار الصوت • اضغط تفعيل الصوت' : 'وصل مسار الصوت';
+        }
+        refresh();
       }
-      refresh();
-    };
+      p.onAddStream = attach;
+      p.onTrack = (event) {
+        if (!peerValid(p, pg)) return;
+        if (event.streams.isNotEmpty) { attach(event.streams.first); return; }
+        // Some platform implementations report the stream independently.
+        for (final incoming in p.getRemoteStreams()) {
+          if (incoming != null) { attach(incoming); break; }
+        }
+      };
+    }
     if (host) {
+      // A viewer may join while the host changes camera. Wait before adding tracks.
+      while (switchingCamera) {
+        check(g); checkPeer(p, pg);
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
       final stream = camera;
       if (stream == null) throw StateError('no camera');
       for (final track in stream.getTracks()) { checkPeer(p, pg); await p.addTrack(track, stream); }
@@ -2709,11 +2870,14 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       if (peerValid(p, pg) && state == RTCIceGatheringState.RTCIceGatheringStateComplete) gathered = true;
     };
     await p.setLocalDescription(description);
-    for (var i = 0; i < 160; i++) {
+    for (var i = 0; i < 220; i++) {
       checkPeer(p, pg);
-      if (gathered) {
+      // The completion event can arrive before or be missed by the callback.
+      if (gathered || await p.getIceGatheringState() == RTCIceGatheringState.RTCIceGatheringStateComplete) {
+        checkPeer(p, pg);
         final sdp = (await p.getLocalDescription())?.sdp;
         if (sdp == null || sdp.isEmpty || sdp.length > 48000) throw StateError('invalid SDP');
+        if (!sdp.contains('a=candidate:')) throw StateError('no ICE candidates');
         return sdp;
       }
       await Future.delayed(const Duration(milliseconds: 100));
@@ -2748,6 +2912,107 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     });
   }
 
+  Future<void> installWebCamera(MediaStream stream, bool front, int g, {bool exact = true}) async {
+    final facing = front ? 'user' : 'environment';
+    // Request video only; do not reopen, replace or stop the microphone.
+    final source = await navigator.mediaDevices.getUserMedia({
+      'audio': false,
+      'video': {
+        'facingMode': exact ? {'exact': facing} : {'ideal': facing},
+        'width': {'ideal': 640}, 'height': {'ideal': 360}, 'frameRate': {'ideal': 24}
+      }
+    });
+    MediaStreamTrack? newTrack;
+    bool added = false;
+    try {
+      check(g);
+      final tracks = source.getVideoTracks();
+      if (tracks.isEmpty) throw StateError('no camera');
+      newTrack = tracks.first;
+      newTrack.enabled = !camOff;
+      for (final old in stream.getVideoTracks()) {
+        await stream.removeTrack(old);
+        check(g);
+      }
+      await stream.addTrack(newTrack);
+      added = true;
+      check(g);
+      final p = peer;
+      if (p != null) {
+        final pg = peerGeneration;
+        final senders = await p.getSenders();
+        if (peerValid(p, pg)) {
+          for (final sender in senders) {
+            if (sender.track?.kind == 'video') {
+              await sender.replaceTrack(newTrack);
+              check(g);
+            }
+          }
+        }
+      }
+      check(g);
+      video.srcObject = stream;
+      video.muted = true;
+      final previousSource = switchedVideoSource;
+      switchedVideoSource = source;
+      if (previousSource != null) await stopMedia(previousSource);
+    } catch (_) {
+      if (added && newTrack != null) {
+        try { await stream.removeTrack(newTrack); } catch (_) {}
+      }
+      await stopMedia(source);
+      rethrow;
+    }
+  }
+
+  Future<void> flipCamera() async {
+    if (!host || !onStage || !signed || working || ending || processing || switchingCamera || camOff) return;
+    final stream = camera;
+    if (stream == null || stream.getVideoTracks().isEmpty) return;
+    final g = generation;
+    final wasFront = frontCamera;
+    switchingCamera = true;
+    cameraNote = 'جاري تبديل الكاميرا';
+    refresh();
+    try {
+      if (kIsWeb) {
+        // Mobile Safari may not open the other camera while the current
+        // video track is capturing. Release only video, preserving audio.
+        for (final old in stream.getVideoTracks()) {
+          await old.stop();
+          check(g);
+        }
+        await installWebCamera(stream, !wasFront, g);
+        check(g);
+        frontCamera = !wasFront;
+      } else {
+        final isFront = await Helper.switchCamera(stream.getVideoTracks().first);
+        check(g);
+        frontCamera = isFront;
+      }
+      cameraNote = frontCamera ? 'الكاميرا الأمامية مفعّلة' : 'الكاميرا الخلفية مفعّلة';
+    } catch (_) {
+      if (valid(g) && kIsWeb) {
+        try {
+          // If the other camera is unavailable, restore the original one.
+          await installWebCamera(stream, wasFront, g, exact: false);
+          check(g);
+          frontCamera = wasFront;
+          cameraNote = 'تعذّر التبديل • تمت استعادة الكاميرا السابقة';
+        } catch (_) {
+          if (valid(g)) cameraNote = 'تعذّر فتح الكاميرا • أنهِ البث وابدأ مجدداً';
+        }
+      } else if (valid(g)) {
+        cameraNote = 'تعذّر تبديل الكاميرا على هذا الجهاز';
+      }
+    } finally {
+      if (generation == g) {
+        switchingCamera = false;
+        refresh();
+      }
+    }
+  }
+
   Future<void> enableViewerAudio() async {
     if (!alive || host || ending || !onStage || audioStarting || video.srcObject == null) return;
     if (!audioReady) {
@@ -2778,6 +3043,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     final p = peer; peer = null; ++peerGeneration;
     connected = false; answerApplied = false; peerSince = null; disconnectedAt = null;
     audioReady = false; audioPlaying = false; audioStarting = false; audioNote = 'بانتظار مسار الصوت';
+    videoTrackReady = false; videoFrameReady = false; audioTracks = 0; videoTracks = 0;
     if (rendererReady && !disposed && !host) video.srcObject = null;
     if (p != null) { try { await p.close(); } catch (_) {} try { await p.dispose(); } catch (_) {} }
   }
@@ -2814,15 +3080,18 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     final wasHost = host; final token = wasHost ? activeAttempt : attempt;
     activeAttempt = null; attempt = null;
     session = null; final stream = camera; camera = null;
+    final extraVideo = switchedVideoSource; switchedVideoSource = null;
     await signalWatch?.cancel(); signalWatch = null;
     if (rendererReady && !disposed) video.srcObject = null;
     if (stream != null) await stopMedia(stream);
+    if (extraVideo != null) await stopMedia(extraVideo);
     await clearPeer();
     if (id != null) {
       await dropSignal(id, token);
       if (wasHost && closeStage && owner != null) await endStage(id, owner);
     }
     host = false; working = false; processing = false; micOff = false; camOff = false;
+    frontCamera = true; switchingCamera = false; cameraNote = '';
     lastHeartbeat = null; ending = false; note(status);
   }
 
@@ -2833,7 +3102,9 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     final id = session, owner = uid; final wasHost = host;
     final token = wasHost ? activeAttempt : attempt;
     final stream = camera; camera = null;
+    final extraVideo = switchedVideoSource; switchedVideoSource = null;
     if (stream != null) stopMedia(stream);
+    if (extraVideo != null) stopMedia(extraVideo);
     if (id != null) { dropSignal(id, token); if (wasHost && owner != null) endStage(id, owner); }
     clearPeer(); if (rendererReady) video.dispose(); title.dispose(); super.dispose();
   }
@@ -2853,7 +3124,12 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     return PopScope(canPop: !onStage && !working && !ending,
       child: Scaffold(backgroundColor: ink,
         appBar: AppBar(backgroundColor: const Color(0xff290911),
-          title: const Text('بث مشاهير العرب', style: TextStyle(color: gold))),
+          title: const Text('بث مشاهير العرب', style: TextStyle(color: gold)),
+          actions: [IconButton(
+            tooltip: 'تحديث الغرفة من Firebase', icon: const Icon(Icons.refresh),
+            onPressed: checkingRoom || initializing || working || ending ? null
+                : () { if (ready && member) { checkRoom(); } else { initialize(); } },
+          )]),
         body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900),
           child: ListView(padding: const EdgeInsets.all(14), children: [
             _AuroraFrame(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -2867,7 +3143,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
               const SizedBox(height: 12),
               AspectRatio(aspectRatio: 16 / 9, child: ClipRRect(borderRadius: BorderRadius.circular(12),
                 child: ColoredBox(color: Colors.black, child: Stack(fit: StackFit.expand, children: [
-                  if (showVideo) RTCVideoView(video, mirror: host,
+                  if (showVideo) RTCVideoView(video, mirror: host && frontCamera,
                     objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain)
                   else Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(active || onStage ? Icons.sensors : Icons.videocam_off_outlined, color: gold, size: 42),
@@ -2878,6 +3154,21 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                 ])))),
               const SizedBox(height: 12),
               Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              const SizedBox(height: 8),
+              Text('V2.2.9 • $roomNote', textAlign: TextAlign.center,
+                style: const TextStyle(color: gold, fontSize: 13)),
+              if (onStage) ...[
+                const SizedBox(height: 5),
+                Text(signalNote, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                if (!host) Text(
+                  'الصورة: ${videoFrameReady ? 'وصلت' : (videoTrackReady ? 'وصل المسار • بانتظار الصورة' : 'لم يصل المسار')}',
+                  textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 13)),
+              ],
+              if (!onStage && !working && !ending)
+                TextButton.icon(
+                  onPressed: checkingRoom || initializing ? null
+                      : () { if (ready && member) { checkRoom(); } else { initialize(); } },
+                  icon: const Icon(Icons.refresh), label: Text(checkingRoom ? 'جاري التحديث' : 'تحديث الغرفة من Firebase')),
               if (working || ending) const Padding(padding: EdgeInsets.all(10), child: Center(child: CircularProgressIndicator())),
               if (onStage) ...[
                 const SizedBox(height: 10),
@@ -2885,24 +3176,28 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                     ? ((camera?.getAudioTracks().isEmpty ?? true) ? 'لم يتم العثور على ميكروفون' : (micOff ? 'الميكروفون مكتوم' : 'مسار الميكروفون مفعّل'))
                     : audioNote,
                   textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 13)),
+                if (host && cameraNote.isNotEmpty) Text(cameraNote, textAlign: TextAlign.center,
+                  style: const TextStyle(color: gold, fontSize: 13)),
                 const SizedBox(height: 8),
                 Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
                   if (host) control(micOff ? Icons.mic_off : Icons.mic, micOff ? 'تشغيل الصوت' : 'كتم الصوت', working ? null : () {
                     micOff = !micOff; for (final t in camera?.getAudioTracks() ?? <MediaStreamTrack>[]) { t.enabled = !micOff; } refresh();
                   }),
-                  if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working ? null : () {
+                  if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working || switchingCamera ? null : () {
                     camOff = !camOff; for (final t in camera?.getVideoTracks() ?? <MediaStreamTrack>[]) { t.enabled = !camOff; } refresh();
                   }),
+                  if (host) control(Icons.cameraswitch, switchingCamera ? 'جاري تبديل الكاميرا' : (frontCamera ? 'الكاميرا الخلفية' : 'الكاميرا الأمامية'),
+                    working || processing || switchingCamera || camOff || (camera?.getVideoTracks().isEmpty ?? true) ? null : flipCamera),
                   if (!host) control(Icons.volume_up, audioStarting ? 'جاري تشغيل الصوت' : (audioPlaying ? 'إعادة تشغيل الصوت' : 'تفعيل الصوت'),
                     showVideo && !audioStarting ? enableViewerAudio : null),
                   control(Icons.stop_circle, host ? 'إنهاء البث' : 'مغادرة البث', ending ? null : () => finish(host ? 'انتهى البث' : 'غادرت البث'), danger: true),
                 ]),
               ] else if (ready && member && !working && !ending) ...[
                 const SizedBox(height: 12),
-                if (active && room?['host'] != uid) control(Icons.play_circle_fill, 'مشاهدة البث', joinViewer),
+                if (active && room?['host'] != uid) control(Icons.play_circle_fill, 'مشاهدة البث', checkingRoom ? null : joinViewer),
                 if (!active && mayHost) ...[
                   TextField(controller: title, maxLength: 80, decoration: const InputDecoration(labelText: 'عنوان البث', prefixIcon: Icon(Icons.edit, color: gold))),
-                  control(Icons.videocam, 'بدء بث الكاميرا والصوت', startHost),
+                  control(Icons.videocam, 'بدء بث الكاميرا والصوت', checkingRoom || initializing ? null : startHost),
                 ],
                 if (!active && !mayHost) const Text('بانتظار مضيف معتمد من الإدارة', textAlign: TextAlign.center, style: TextStyle(color: gold)),
                 if (active && room?['host'] == uid) const Text('إذا كانت لديك جلسة سابقة، انتظر انتهاء مهلة الغرفة ثم أعد المحاولة.', textAlign: TextAlign.center),
