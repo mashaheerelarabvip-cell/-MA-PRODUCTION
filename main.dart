@@ -319,7 +319,7 @@ class _ShellState extends State<Shell> {
         key: const ValueKey('laptop-services'),
         padding: const EdgeInsets.all(8),
         children: [
-          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.2 تجريبي',
+          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.3 تجريبي',
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 10))),
           const SizedBox(height: 4),
           Center(child: SizedBox(height: headerHeight, width: gridWidth,
@@ -380,7 +380,7 @@ class _ShellState extends State<Shell> {
   ])));
   Widget _phoneHome() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Image.memory(_luxHeader,fit:BoxFit.contain),
-    const Center(child:Text('AURORA LUXURY • V2.2.2 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
+    const Center(child:Text('AURORA LUXURY • V2.2.3 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
     luxuryStage(),
     Padding(padding:const EdgeInsets.all(8),child:Row(children:[shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')),shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)),shortcut(Icons.lock_outline,'الخاص',()=>detail('المحادثات الخاصة')),shortcut(Icons.diamond,'VIP',()=>setState(()=>tab=4))])),
     Padding(padding:const EdgeInsets.all(10),child:tiles())
@@ -508,7 +508,7 @@ class _ShellState extends State<Shell> {
         Center(child: SizedBox(height: headerHeight,
           child: Image.memory(_luxHeader, fit: BoxFit.contain))),
         const SizedBox(height: 14, child: Center(child: Text(
-          'AURORA LUXURY • V2.2.2 • صور توضيحية',
+          'AURORA LUXURY • V2.2.3 • صور توضيحية',
           style: TextStyle(color: gold, fontSize: 10)))),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -644,7 +644,7 @@ class _ShellState extends State<Shell> {
         ),
         body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff8c1028),Color(0xff390a17),Color(0xff100509)])), child: SafeArea(
           child: _desktopWidth(_laptop && tab == 0 ? _laptopHome() : _laptop && tab == 3 ? _laptopServices() : ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
-            if(tab!=0) const Text('AURORA LUXURY • V2.2.2 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+            if(tab!=0) const Text('AURORA LUXURY • V2.2.3 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
             [home,stars,live,servicesLuxury,membership][tab](),
           ])))),
         bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
@@ -1853,6 +1853,10 @@ class _VipCallPageState extends State<VipCallPage> {
   final localRenderer = RTCVideoRenderer();
   final ringPlayer = AudioPlayer();
   bool videoCall=false, cameraOff=false, ringEnabled=false;
+  bool? _localMainOverride;
+  bool _fillVideo = true;
+  bool get _hasRemoteVideo =>
+      renderer.srcObject != null && renderer.videoWidth > 0 && renderer.videoHeight > 0;
   String? ringingSession;
   Future<void> syncRing() async {
     final d=data; final t=d?['createdAt'];
@@ -1952,7 +1956,7 @@ class _VipCallPageState extends State<VipCallPage> {
     if(closed||!ready||!validUser){await connection.close();await connection.dispose();throw Exception('closed');}
     pc=connection; iceDone=false;
     connection.onIceGatheringState=(state){if(pc==connection)iceDone=state==RTCIceGatheringState.RTCIceGatheringStateComplete;};
-    connection.onTrack=(event){if(!closed && ready && pc==connection && event.streams.isNotEmpty)renderer.srcObject=event.streams.first;};
+    connection.onTrack=(event){if(!closed && ready && pc==connection && event.streams.isNotEmpty){renderer.srcObject=event.streams.first;refresh();}};
     connection.onConnectionState=(state){if(!closed&&ready&&pc==connection){status=state.toString().contains('Connected')?'متصل':'حالة الاتصال: $state';refresh();}};
     for(final t in stream.getTracks()){await connection.addTrack(t,stream);}
   }
@@ -2010,23 +2014,173 @@ class _VipCallPageState extends State<VipCallPage> {
     if(m!=null){for(final t in m.getTracks()){await t.stop();}await m.dispose();}
     if(p!=null){await p.close();await p.dispose();}
     if(!closed){renderer.srcObject=null;localRenderer.srcObject=null;}
-    videoCall=false;cameraOff=false;
+    videoCall=false;cameraOff=false;_localMainOverride=null;_fillVideo=true;
   }
   @override void dispose(){closed=true;timer?.cancel();watch?.cancel();release();ringPlayer.dispose();localRenderer.dispose();renderer.dispose();super.dispose();}
+  // Video fills the available app viewport, leaving only compact call controls.
+  // The local camera is enlarged until a remote frame is actually available.
+  Widget _activeVideoScreen() {
+    final remoteReady = _hasRemoteVideo;
+    final localMain = _localMainOverride ?? !remoteReady;
+    final mainFit = _fillVideo
+        ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+        : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain;
+    final label = localMain ? 'صورتك' : 'الطرف الآخر';
+    final compactStyle = TextButton.styleFrom(
+      foregroundColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      visualDensity: VisualDensity.compact,
+    );
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(child: Column(children: [
+          Container(
+            color: const Color(0xff310c19),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(children: [
+              const Icon(Icons.videocam, color: gold, size: 20),
+              const SizedBox(width: 6),
+              Expanded(child: Text(
+                '$status • $label',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: gold, fontWeight: FontWeight.w600, fontSize: 13),
+              )),
+              if (!remoteReady)
+                const Text('بانتظار الفيديو الآخر',
+                  style: TextStyle(color: Colors.white70, fontSize: 11)),
+            ]),
+          ),
+          Expanded(child: LayoutBuilder(builder: (context, limits) {
+            final wide = limits.maxWidth >= 760;
+            final previewWidth = (limits.maxWidth * (wide ? .19 : .30))
+                .clamp(82.0, wide ? 210.0 : 120.0).toDouble();
+            final previewHeight = (limits.maxHeight * .30)
+                .clamp(64.0, wide ? 150.0 : 135.0).toDouble();
+            return Stack(fit: StackFit.expand, children: [
+              RTCVideoView(
+                localMain ? localRenderer : renderer,
+                key: ValueKey(localMain ? 'local-large' : 'remote-large'),
+                mirror: localMain,
+                objectFit: mainFit,
+              ),
+              Positioned(
+                top: 8, right: 8,
+                width: previewWidth, height: previewHeight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xff181016),
+                    border: Border.all(color: gold.withOpacity(.8)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Column(children: [
+                        Expanded(child: RTCVideoView(
+                          localMain ? renderer : localRenderer,
+                          key: ValueKey(localMain ? 'remote-small' : 'local-small'),
+                          mirror: !localMain,
+                          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                        )),
+                        Text(localMain ? (remoteReady ? 'الطرف الآخر' : 'بانتظار الفيديو') : 'صورتك',
+                          textAlign: TextAlign.center,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: gold, fontSize: 10)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+              if (busy) const Center(child: CircularProgressIndicator()),
+            ]);
+          })),
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Color(0xff4f1127), Color(0xff190912)]),
+              border: Border(top: BorderSide(color: Color(0xff987040))),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Wrap(
+              spacing: 5, runSpacing: 1,
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton.icon(
+                  style: compactStyle,
+                  onPressed: busy ? null : () {
+                    _localMainOverride = !localMain;
+                    refresh();
+                  },
+                  icon: const Icon(Icons.swap_horiz, color: gold),
+                  label: Text(localMain ? 'تكبير الطرف الآخر' : 'تكبير صورتي'),
+                ),
+                TextButton.icon(
+                  style: compactStyle,
+                  onPressed: busy ? null : () { _fillVideo = !_fillVideo; refresh(); },
+                  icon: Icon(_fillVideo ? Icons.fit_screen : Icons.fullscreen, color: gold),
+                  label: Text(_fillVideo ? 'صورة كاملة' : 'ملء الشاشة'),
+                ),
+                TextButton.icon(
+                  style: compactStyle,
+                  onPressed: busy ? null : () {
+                    cameraOff = !cameraOff;
+                    for (final track in mic?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+                      track.enabled = !cameraOff;
+                    }
+                    refresh();
+                  },
+                  icon: Icon(cameraOff ? Icons.videocam_off : Icons.videocam, color: gold),
+                  label: Text(cameraOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا'),
+                ),
+                TextButton.icon(
+                  style: compactStyle,
+                  onPressed: busy ? null : () {
+                    muted = !muted;
+                    for (final track in mic?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+                      track.enabled = !muted;
+                    }
+                    refresh();
+                  },
+                  icon: Icon(muted ? Icons.mic_off : Icons.mic, color: gold),
+                  label: Text(muted ? 'تشغيل الميكروفون' : 'كتم الميكروفون'),
+                ),
+                if (ready && !ringEnabled)
+                  IconButton(
+                    tooltip: 'تفعيل رنّة الاتصال',
+                    onPressed: busy ? null : enableRing,
+                    icon: const Icon(Icons.notifications_active, color: gold),
+                  ),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xffc91939),
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: busy ? null : end,
+                  icon: const Icon(Icons.call_end),
+                  label: const Text('إنهاء الاتصال'),
+                ),
+              ],
+            ),
+          ),
+        ])),
+      ),
+    );
+  }
+
   @override Widget build(BuildContext context){
+    if (videoCall && session != null) return _activeVideoScreen();
     final d=data;final t=d?['createdAt'];final fresh=t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
     final incoming=d?['state']=='ringing'&&d?['callee']==widget.uid&&fresh;
     final available=d==null||d['state']=='ended'||(t is Timestamp&&DateTime.now().difference(t.toDate())>Duration(seconds:d['state']=='ringing'?60:300));
-    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2.3':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
       if(!(videoCall && session!=null)) Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),Text(videoCall && session!=null ? 'مكالمة فيديو تجريبية' : 'اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
-      if(videoCall && session!=null)
-        SizedBox(width:MediaQuery.sizeOf(context).width,height:MediaQuery.sizeOf(context).height*.52,child:Stack(fit:StackFit.expand,children:[
-          RTCVideoView(renderer,objectFit:RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
-          Positioned(top:12,right:12,width:100,height:140,child:ClipRRect(borderRadius:BorderRadius.circular(16),child:RTCVideoView(localRenderer,mirror:true,objectFit:RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
-        ]))
-      else SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
+      SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
       if(ready&&!ringEnabled) TextButton.icon(onPressed:enableRing,icon:const Icon(Icons.notifications_active),label:const Text('تفعيل رنّة الاتصال')),
-      if(videoCall && session!=null) TextButton.icon(onPressed:busy?null:(){cameraOff=!cameraOff;for(final t in mic?.getVideoTracks()??<MediaStreamTrack>[]){t.enabled=!cameraOff;}refresh();},icon:Icon(cameraOff?Icons.videocam_off:Icons.videocam),label:Text(cameraOff?'تشغيل الكاميرا':'إيقاف الكاميرا')),
       if(ready&&incoming&&session==null)...[Text(RegExp(r'^m=video [1-9]',multiLine:true).hasMatch(d?['offer'] as String? ?? '')?'مكالمة فيديو واردة':'مكالمة صوتية واردة'),FilledButton(onPressed:busy?null:accept,child:const Text('قبول')),TextButton(onPressed:busy?null:end,child:const Text('رفض'))],
       if(ready&&peer!=null&&available&&session==null) ...[FilledButton.icon(onPressed:busy?null:()=>start(),icon:const Icon(Icons.call),label:const Text('اتصال صوتي')),FilledButton.icon(onPressed:busy?null:()=>start(video:true),icon:const Icon(Icons.videocam),label:const Text('اتصال فيديو'))],
       if(session!=null)...[TextButton(onPressed:busy?null:(){muted=!muted;for(final t in mic?.getAudioTracks()??<MediaStreamTrack>[]){t.enabled=!muted;}refresh();},child:Text(muted?'تشغيل الميكروفون':'كتم الميكروفون')),FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xffc91939),foregroundColor:Colors.white),onPressed:busy?null:end,child:const Text('إنهاء الاتصال'))],
