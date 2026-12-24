@@ -84,7 +84,7 @@ class _ShellState extends State<Shell> {
       ? Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
+            constraints: BoxConstraints(maxWidth: (tab == 0 || tab == 3) ? 1080 : 840),
             child: child,
           ),
         )
@@ -280,6 +280,77 @@ class _ShellState extends State<Shell> {
       children:[for(final e in sections.entries.skip(10)) jewel(e.value,e.key,()=>detail(e.key))]),
   ]);
 
+  Widget _compactService(IconData icon, String label) => InkWell(
+    onTap: () => detail(label),
+    borderRadius: BorderRadius.circular(14),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: const LinearGradient(colors: [Color(0xff691729), Color(0xff211018)]),
+        border: Border.all(color: gold.withOpacity(.65)),
+      ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: gold, size: 22),
+        const SizedBox(width: 8),
+        Flexible(child: Text(label, maxLines: 2,
+          overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 12))),
+      ]),
+    ),
+  );
+
+  Widget _laptopServices() => LayoutBuilder(
+    builder: (context, limits) {
+      final h = limits.maxHeight;
+      final w = limits.maxWidth;
+      final headerHeight = (h * .24).clamp(55.0, 110.0).toDouble();
+      const spacing = 7.0;
+      const utilityHeight = 50.0;
+      // Fixed space: list padding, version, caption, gutters, and utility row.
+      const fixedHeight = 119.0;
+      final targetHeight = ((h - headerHeight - fixedHeight) / 2)
+          .clamp(50.0, 85.0).toDouble();
+      final gridWidth = (5 * targetHeight * 2.55 + 4 * spacing)
+          .clamp(0.0, w - 16).toDouble();
+      final cardHeight = ((gridWidth - 4 * spacing) / 5 / 2.55);
+      final entries = sections.entries.toList();
+      return ListView(
+        key: const ValueKey('laptop-services'),
+        padding: const EdgeInsets.all(8),
+        children: [
+          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.2 تجريبي',
+            textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 10))),
+          const SizedBox(height: 4),
+          Center(child: SizedBox(height: headerHeight, width: gridWidth,
+            child: ClipRRect(borderRadius: BorderRadius.circular(14),
+              child: Image.memory(_serviceHeader, fit: BoxFit.contain)))),
+          const SizedBox(height: 14, child: Center(child: Text('صور توضيحية • الخدمات',
+            style: TextStyle(color: gold, fontSize: 10)))),
+          const SizedBox(height: 6),
+          Center(child: SizedBox(width: gridWidth, child: Column(children: [
+            for (int row = 0; row < 2; row++) ...[
+              if (row > 0) const SizedBox(height: spacing),
+              SizedBox(height: cardHeight, child: Row(children: [
+                for (int col = 0; col < 5; col++) ...[
+                  if (col > 0) const SizedBox(width: spacing),
+                  Expanded(child: serviceCard(row * 5 + col, entries[row * 5 + col].key)),
+                ],
+              ])),
+            ],
+            const SizedBox(height: 8),
+            SizedBox(height: utilityHeight, child: Row(children: [
+              for (int i = 10; i < entries.length; i++) ...[
+                if (i > 10) const SizedBox(width: spacing),
+                Expanded(child: _compactService(entries[i].value, entries[i].key)),
+              ],
+            ])),
+          ]))),
+        ],
+      );
+    },
+  );
+
   Widget tiles() => GridView.count(crossAxisCount: _laptop ? 3 : 2, shrinkWrap: true,
     physics: const NeverScrollableScrollPhysics(), childAspectRatio: _laptop ? 1.30 : 1.45,
     crossAxisSpacing: 10, mainAxisSpacing: 10,
@@ -309,41 +380,167 @@ class _ShellState extends State<Shell> {
   ])));
   Widget _phoneHome() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Image.memory(_luxHeader,fit:BoxFit.contain),
-    const Center(child:Text('AURORA LUXURY • V2.2.1 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
+    const Center(child:Text('AURORA LUXURY • V2.2.2 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
     luxuryStage(),
     Padding(padding:const EdgeInsets.all(8),child:Row(children:[shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')),shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)),shortcut(Icons.lock_outline,'الخاص',()=>detail('المحادثات الخاصة')),shortcut(Icons.diamond,'VIP',()=>setState(()=>tab=4))])),
     Padding(padding:const EdgeInsets.all(10),child:tiles())
   ]);
 
-  Widget home() {
-    if (!_laptop) return _phoneHome();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: Image.memory(_luxHeader, fit: BoxFit.contain),
-        ),
+  Widget home() => _phoneHome();
+
+  Widget _laptopPill(IconData icon, String label, VoidCallback tap) => InkWell(
+    onTap: tap,
+    borderRadius: BorderRadius.circular(10),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xff65162a), Color(0xff291019)]),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: gold.withOpacity(.65)),
       ),
-      const Center(child: Text('AURORA LUXURY • V2.2.1 • صور توضيحية',
-        style: TextStyle(color: gold, fontSize: 10))),
-      const SizedBox(height: 8),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(flex: 4, child: luxuryStage()),
-        Expanded(flex: 5, child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(children: [
-              shortcut(Icons.newspaper, 'الأخبار', () => detail('الدعم الإعلامي')),
-              shortcut(Icons.event, 'الحفلات', () => setState(() => tab = 2)),
-              shortcut(Icons.lock_outline, 'الخاص', () => detail('المحادثات الخاصة')),
-              shortcut(Icons.diamond, 'VIP', () => setState(() => tab = 4)),
-            ]),
-          ),
-          Padding(padding: const EdgeInsets.all(8), child: tiles()),
-        ])),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(icon, color: gold, size: 16),
+        const SizedBox(width: 4),
+        Flexible(child: Text(label, textAlign: TextAlign.center,
+          maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11, color: Colors.white))),
       ]),
-    ]);
-  }
+    ),
+  );
+
+  Widget _laptopStage(double height) => SizedBox(
+    height: height,
+    child: Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: gold, width: 1.3),
+        color: const Color(0xff290911),
+        boxShadow: const [BoxShadow(color: Color(0x66ff263a), blurRadius: 12)],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(15),
+        child: Column(children: [
+          SizedBox(height: 27, child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(children: [
+              const Expanded(child: Text('مسرح مشاهير العرب',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: gold, fontSize: 12, fontWeight: FontWeight.bold))),
+              const Text('عرض تجريبي', style: TextStyle(color: Colors.white70, fontSize: 10)),
+            ]),
+          )),
+          Expanded(child: Stack(fit: StackFit.expand, children: [
+            Image.memory(_luxStage, fit: BoxFit.contain),
+            Positioned(top: 3, right: 3, child: Material(
+              color: const Color(0xcc310b16),
+              borderRadius: BorderRadius.circular(8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (final icon in [Icons.emoji_events, Icons.card_giftcard, Icons.bar_chart, Icons.event])
+                  IconButton(
+                    padding: const EdgeInsets.all(2),
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    iconSize: 16,
+                    tooltip: 'ميزة قيد التطوير',
+                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('الميزة قيد التطوير'))),
+                    icon: Icon(icon, color: gold),
+                  ),
+              ]),
+            )),
+          ])),
+          const SizedBox(height: 15, child: Center(child: Text(
+            'صورة توضيحية • لا يوجد بث فعلي',
+            style: TextStyle(color: gold, fontSize: 10)))),
+          SizedBox(height: 34, child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(children: [
+              Expanded(child: FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => detail('المحادثات Chat'),
+                child: const Text('المحادثات', style: TextStyle(fontSize: 11)),
+              )),
+              IconButton(
+                padding: const EdgeInsets.all(2),
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                iconSize: 19,
+                onPressed: () => setState(() => demoHearts++),
+                icon: const Icon(Icons.favorite, color: Color(0xffff4265)),
+              ),
+              Text('$demoHearts', style: const TextStyle(color: Colors.white, fontSize: 11)),
+            ]),
+          )),
+          SizedBox(height: 46, child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            scrollDirection: Axis.horizontal,
+            itemCount: 7,
+            separatorBuilder: (_, __) => const SizedBox(width: 5),
+            itemBuilder: (_, i) => InkWell(
+              onTap: () => setState(() => tab = 1),
+              child: Column(children: [
+                auroraPortrait(i + 1, 30),
+                const Text('نموذج', style: TextStyle(fontSize: 9)),
+              ]),
+            ),
+          )),
+        ]),
+      ),
+    ),
+  );
+
+  Widget _laptopHome() => LayoutBuilder(builder: (context, limits) {
+    final headerHeight = (limits.maxHeight * .22).clamp(58.0, 110.0).toDouble();
+    // Keep all four rows and all shortcuts visible on normal laptop windows.
+    const rowGap = 5.0;
+    const shortcutHeight = 34.0;
+    final area = (limits.maxHeight - headerHeight - 40)
+        .clamp(192.0, 410.0).toDouble();
+    final rowHeight = ((area - shortcutHeight - 4 * rowGap) / 4);
+    final entries = sections.entries.toList();
+    return ListView(
+      key: const ValueKey('laptop-home'),
+      padding: const EdgeInsets.all(8),
+      children: [
+        Center(child: SizedBox(height: headerHeight,
+          child: Image.memory(_luxHeader, fit: BoxFit.contain))),
+        const SizedBox(height: 14, child: Center(child: Text(
+          'AURORA LUXURY • V2.2.2 • صور توضيحية',
+          style: TextStyle(color: gold, fontSize: 10)))),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(flex: 4, child: _laptopStage(area)),
+          const SizedBox(width: 10),
+          Expanded(flex: 6, child: Column(children: [
+            SizedBox(height: shortcutHeight, child: Row(children: [
+              Expanded(child: _laptopPill(Icons.newspaper, 'الأخبار', () => detail('الدعم الإعلامي'))),
+              const SizedBox(width: rowGap),
+              Expanded(child: _laptopPill(Icons.event, 'الحفلات', () => setState(() => tab = 2))),
+              const SizedBox(width: rowGap),
+              Expanded(child: _laptopPill(Icons.lock_outline, 'الخاص', () => detail('المحادثات الخاصة'))),
+              const SizedBox(width: rowGap),
+              Expanded(child: _laptopPill(Icons.diamond, 'VIP', () => setState(() => tab = 4))),
+            ])),
+            for (int row = 0; row < 4; row++) ...[
+              const SizedBox(height: rowGap),
+              SizedBox(height: rowHeight, child: Row(children: [
+                for (int col = 0; col < 4; col++) ...[
+                  if (col > 0) const SizedBox(width: rowGap),
+                  Expanded(child: row * 4 + col < entries.length
+                    ? _laptopPill(entries[row * 4 + col].value, entries[row * 4 + col].key,
+                        () => detail(entries[row * 4 + col].key))
+                    : const SizedBox.shrink()),
+                ],
+              ])),
+            ],
+          ])),
+        ]),
+      ],
+    );
+  });
 
   Widget stars() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     sectionTitle('عالم النجوم', 'ملفات افتراضية للمعاينة'),
@@ -446,8 +643,8 @@ class _ShellState extends State<Shell> {
           ),
         ),
         body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff8c1028),Color(0xff390a17),Color(0xff100509)])), child: SafeArea(
-          child: _desktopWidth(ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
-            if(tab!=0) const Text('AURORA LUXURY • V2.2.1 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+          child: _desktopWidth(_laptop && tab == 0 ? _laptopHome() : _laptop && tab == 3 ? _laptopServices() : ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
+            if(tab!=0) const Text('AURORA LUXURY • V2.2.2 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
             [home,stars,live,servicesLuxury,membership][tab](),
           ])))),
         bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
