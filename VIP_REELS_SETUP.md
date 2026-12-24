@@ -17,3 +17,6 @@ Firebase Storage currently requires Blaze; do not activate without owner approva
 
 ## Tests
 The isolated Firestore emulator tests do not access the production project. Run `cd tests/reels && npm install && npm test` or the GitHub Actions security workflow. This does not publish rules. The production Firebase configuration, video backend and browser device tests remain separate steps.
+
+## Alternative free video pilot (not yet enabled)
+See [VIP_REELS_SUPABASE_SETUP.md](VIP_REELS_SUPABASE_SETUP.md). This pilot uses private Supabase Storage and the existing Firebase membership/metadata rules. Firebase Storage billing remains off.
