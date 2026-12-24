@@ -1,0 +1,4 @@
+# The function validates Firebase ID tokens and membership on every request.
+# Do not expose any other function without platform JWT verification.
+[functions.vip-reels-video]
+verify_jwt = false
