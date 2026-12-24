@@ -9,6 +9,7 @@ import 'package:record/record.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'news.dart';
+import 'live_audio_stub.dart' if (dart.library.html) 'live_audio_web.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -2446,7 +2447,8 @@ class _VipCallPageState extends State<VipCallPage> {
 }
 
 
-// V2.2.7 — consent-based, one-host/one-viewer WebRTC live pilot.
+// V2.2.8 — live audio playback and track status.
+
 // The Firestore signaling rules in live_pilot_rules.txt must be merged first.
 class VipLivePilotPage extends StatefulWidget {
   const VipLivePilotPage({super.key});
@@ -2472,6 +2474,8 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   bool host = false, connected = false, micOff = false, camOff = false;
   bool disposed = false, processing = false, answerApplied = false;
   bool rendererReady = false, ending = false;
+  bool audioReady = false, audioPlaying = false, audioStarting = false;
+  String audioNote = 'بانتظار مسار الصوت';
   int generation = 0, peerGeneration = 0;
   DateTime? peerSince, lastHeartbeat, disconnectedAt;
   bool get alive => mounted && !disposed;
@@ -2574,7 +2578,12 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
         'video': {'facingMode': 'user', 'width': {'ideal': 640}, 'height': {'ideal': 360}, 'frameRate': {'ideal': 24}}
       });
       check(g);
-      camera = stream; video.srcObject = stream; video.muted = true;
+      camera = stream;
+      video.srcObject = stream;
+      // Native renderer.muted controls the outgoing microphone, not the speaker.
+      // Only the browser renderer's local audio preview should be muted.
+      if (kIsWeb) video.muted = true;
+      micOff = stream.getAudioTracks().isEmpty || stream.getAudioTracks().every((t) => !t.enabled);
       final id = db.collection('vipLivePilotSignals').doc().id;
       await db.runTransaction((tx) async {
         final existing = await tx.get(stage);
@@ -2674,9 +2683,17 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       } else { note('جاري الاتصال بالبث'); }
     };
     if (!host) p.onTrack = (event) {
-      if (peerValid(p, pg) && event.streams.isNotEmpty) {
-        video.srcObject = event.streams.first; video.muted = false; refresh();
+      if (!peerValid(p, pg) || event.streams.isEmpty) return;
+      final incoming = event.streams.first;
+      final wasReady = audioReady;
+      // Reattach after each track event: audio can arrive after video.
+      video.srcObject = incoming;
+      audioReady = incoming.getAudioTracks().isNotEmpty;
+      if (kIsWeb) video.muted = !audioPlaying;
+      if (!wasReady && audioReady) {
+        audioNote = kIsWeb ? 'وصل مسار الصوت • اضغط تفعيل الصوت' : 'وصل مسار الصوت';
       }
+      refresh();
     };
     if (host) {
       final stream = camera;
@@ -2731,9 +2748,36 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     });
   }
 
+  Future<void> enableViewerAudio() async {
+    if (!alive || host || ending || !onStage || audioStarting || video.srcObject == null) return;
+    if (!audioReady) {
+      audioNote = 'لم يصل مسار الصوت بعد • تأكد من ميكروفون المضيف';
+      refresh();
+      return;
+    }
+    final g = generation, pg = peerGeneration;
+    audioStarting = true;
+    audioNote = 'جاري تشغيل الصوت';
+    refresh();
+    bool playing = false;
+    try {
+      if (kIsWeb) video.muted = false;
+      // Web helper invokes HTMLMediaElement.play() before its first await.
+      playing = await playLiveRendererAudio(video.textureId);
+    } catch (_) {}
+    if (!alive || generation != g || peerGeneration != pg || host || !onStage) return;
+    audioStarting = false;
+    audioPlaying = playing;
+    audioNote = playing
+        ? (kIsWeb ? 'تم فتح مشغّل الصوت • ارفع صوت الجهاز إذا لزم' : 'وصل مسار الصوت • تحقق من مستوى صوت الجهاز')
+        : 'لم يبدأ تشغيل الصوت • اضغط مجدداً وتأكد من مستوى صوت الجهاز';
+    refresh();
+  }
+
   Future<void> clearPeer() async {
     final p = peer; peer = null; ++peerGeneration;
     connected = false; answerApplied = false; peerSince = null; disconnectedAt = null;
+    audioReady = false; audioPlaying = false; audioStarting = false; audioNote = 'بانتظار مسار الصوت';
     if (rendererReady && !disposed && !host) video.srcObject = null;
     if (p != null) { try { await p.close(); } catch (_) {} try { await p.dispose(); } catch (_) {} }
   }
@@ -2837,6 +2881,11 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
               if (working || ending) const Padding(padding: EdgeInsets.all(10), child: Center(child: CircularProgressIndicator())),
               if (onStage) ...[
                 const SizedBox(height: 10),
+                Text(host
+                    ? ((camera?.getAudioTracks().isEmpty ?? true) ? 'لم يتم العثور على ميكروفون' : (micOff ? 'الميكروفون مكتوم' : 'مسار الميكروفون مفعّل'))
+                    : audioNote,
+                  textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 13)),
+                const SizedBox(height: 8),
                 Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
                   if (host) control(micOff ? Icons.mic_off : Icons.mic, micOff ? 'تشغيل الصوت' : 'كتم الصوت', working ? null : () {
                     micOff = !micOff; for (final t in camera?.getAudioTracks() ?? <MediaStreamTrack>[]) { t.enabled = !micOff; } refresh();
@@ -2844,7 +2893,8 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                   if (host) control(camOff ? Icons.videocam_off : Icons.videocam, camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا', working ? null : () {
                     camOff = !camOff; for (final t in camera?.getVideoTracks() ?? <MediaStreamTrack>[]) { t.enabled = !camOff; } refresh();
                   }),
-                  if (!host) control(Icons.volume_up, 'تفعيل الصوت', showVideo ? () { video.muted = false; refresh(); } : null),
+                  if (!host) control(Icons.volume_up, audioStarting ? 'جاري تشغيل الصوت' : (audioPlaying ? 'إعادة تشغيل الصوت' : 'تفعيل الصوت'),
+                    showVideo && !audioStarting ? enableViewerAudio : null),
                   control(Icons.stop_circle, host ? 'إنهاء البث' : 'مغادرة البث', ending ? null : () => finish(host ? 'انتهى البث' : 'غادرت البث'), danger: true),
                 ]),
               ] else if (ready && member && !working && !ending) ...[
