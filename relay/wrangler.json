@@ -1,0 +1,27 @@
+{
+  "name": "ma-production-live-relay",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-24",
+  "vars": {
+    "FIREBASE_PROJECT_ID": "ma-production-vip",
+    "ALLOWED_ORIGINS": "https://mashaheerelarabvip-cell.github.io"
+  },
+  "ratelimits": [
+    {
+      "name": "IP_LIMIT",
+      "namespace_id": "221101",
+      "simple": {
+        "limit": 40,
+        "period": 60
+      }
+    },
+    {
+      "name": "UID_LIMIT",
+      "namespace_id": "221102",
+      "simple": {
+        "limit": 6,
+        "period": 60
+      }
+    }
+  ]
+}

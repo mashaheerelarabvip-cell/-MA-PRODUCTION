@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart' hide Source;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:convert';
 import 'dart:async';
+import 'package:http/http.dart' as http;
 import 'dart:typed_data';
 import 'package:record/record.dart';
 import 'package:image_picker/image_picker.dart';
@@ -2447,7 +2448,7 @@ class _VipCallPageState extends State<VipCallPage> {
 }
 
 
-// V2.2.10 — independent mobile video sizing and supported camera zoom.
+// V2.2.11 — bounded viewer reconnection and optional authenticated TURN relay.
 
 // The Firestore signaling rules in live_pilot_rules.txt must be merged first.
 class VipLivePilotPage extends StatefulWidget {
@@ -2464,7 +2465,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   DocumentReference<Map<String, dynamic>> get stage => db.collection('vipLivePilot').doc('stage');
   DocumentReference<Map<String, dynamic>> signal(String id) => db.collection('vipLivePilotSignals').doc(id);
   StreamSubscription? stageWatch, signalWatch, authWatch;
-  Timer? clock;
+  Timer? clock, retryTimer;
   RTCPeerConnection? peer;
   MediaStream? camera, switchedVideoSource;
   Map<String, dynamic>? room;
@@ -2489,7 +2490,12 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
   int roomRevision = 0;
   int audioTracks = 0, videoTracks = 0;
   int generation = 0, peerGeneration = 0;
-  DateTime? peerSince, lastHeartbeat, disconnectedAt;
+  DateTime? peerSince, lastHeartbeat, disconnectedAt, connectedSince;
+  bool heartbeatBusy = false;
+  String? reconnectRoom;
+  int reconnectCount = 0;
+  static const turnEndpoint = String.fromEnvironment('LIVE_TURN_ENDPOINT');
+  String relayNote = turnEndpoint.isEmpty ? 'اتصال مباشر • السيرفر الاحتياطي غير مفعّل بعد' : 'السيرفر الاحتياطي جاهز للفحص';
   bool get alive => mounted && !disposed;
   bool get signed => auth.currentUser?.uid == uid && auth.currentUser?.emailVerified == true;
   bool fresh(Map<String, dynamic>? d) {
@@ -2659,6 +2665,47 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     }
   }
 
+  void cancelReconnect({bool reset = true}) {
+    retryTimer?.cancel(); retryTimer = null; reconnectRoom = null;
+    if (reset) reconnectCount = 0;
+  }
+
+  void queueReconnect(String id, String reason) {
+    if (!alive || !signed || !member || host || onStage || ending) {
+      cancelReconnect(); return;
+    }
+    if (reconnectCount >= 4) {
+      cancelReconnect();
+      note('$reason • تعذّرت إعادة الاتصال بعد 4 محاولات. اضغط مشاهدة البث للمحاولة مجدداً.');
+      return;
+    }
+    retryTimer?.cancel();
+    reconnectRoom = id;
+    final delay = [3, 6, 12, 20][reconnectCount++];
+    note('$reason • إعادة الاتصال خلال $delay ث ($reconnectCount/4)');
+    retryTimer = Timer(Duration(seconds: delay), () async {
+      retryTimer = null;
+      if (!alive || !signed || !member || reconnectRoom != id || onStage || ending) return;
+      await checkRoom();
+      if (!alive || reconnectRoom != id || onStage || ending || !signed || !member) return;
+      if (room != null && (room?['session'] != id || room?['state'] != 'active')) {
+        cancelReconnect(); note('انتهت غرفة البث'); return;
+      }
+      if (!fresh(room) || checkingRoom || working) {
+        queueReconnect(id, 'بانتظار استعادة الاتصال بالغرفة'); return;
+      }
+      reconnectRoom = null;
+      await joinViewer(retrySession: id);
+    });
+  }
+
+  Future<void> reconnectViewer(String reason) async {
+    if (!alive || host || session == null || ending) return;
+    final id = session!;
+    await finish(reason, closeStage: false, preserveRetry: true);
+    if (alive && signed && member && !onStage && !ending) queueReconnect(id, reason);
+  }
+
   Future<void> tick() async {
     if (!alive || ending || working) { refresh(); return; }
     if (!onStage) {
@@ -2671,30 +2718,49 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     if (!signed) { await finish('انتهت صلاحية الحساب'); return; }
     final id = session!;
     final now = DateTime.now();
-    if (host && (lastHeartbeat == null || now.difference(lastHeartbeat!) >= const Duration(seconds: 15))) {
-      lastHeartbeat = now;
+    if (stageWatch == null) watchRoom();
+    if (signalWatch == null && !processing) watchSignal(id, generation);
+    if (host && !heartbeatBusy && (lastHeartbeat == null || now.difference(lastHeartbeat!) >= const Duration(seconds: 15))) {
+      heartbeatBusy = true;
+      final g = generation;
       try {
         await db.runTransaction((tx) async {
           final snap = await tx.get(stage);
           if (snap.data()?['session'] != id || snap.data()?['state'] != 'active') throw StateError('ended');
+          check(g);
           tx.update(stage, {'updatedAt': FieldValue.serverTimestamp()});
-        });
-      } catch (error) { if (session == id) await finish('توقف تحديث البث: ${errorCode(error)}'); return; }
+        }).timeout(const Duration(seconds: 12));
+        if (valid(g)) lastHeartbeat = DateTime.now();
+      } catch (error) {
+        if (valid(g) && session == id) {
+          final code = errorCode(error);
+          if (code == 'ended' || code == 'permission-denied' || code == 'unauthenticated') {
+            await finish('توقف تحديث البث: $code', closeStage: false);
+          } else {
+            roomNote = 'Firebase: انقطع التحديث مؤقتاً • جاري إعادة المحاولة';
+            refresh();
+          }
+        }
+        return;
+      } finally { if (generation == g) heartbeatBusy = false; }
     }
     if (!host && !fresh(room)) {
       if (checkingRoom) return;
       await checkRoom();
-      if (session == id && !fresh(room)) await finish('انقطع المضيف أو انتهت الغرفة', closeStage: false);
+      if (session == id && !fresh(room)) await reconnectViewer('انقطع اتصال الغرفة');
+      return;
+    }
+    if (connected && connectedSince != null && now.difference(connectedSince!) > const Duration(seconds: 30)) reconnectCount = 0;
+    if (processing || ending || session != id) { refresh(); return; }
+    if (disconnectedAt != null && now.difference(disconnectedAt!) > const Duration(seconds: 12)) {
+      if (host) { await releaseViewer('انقطع المشاهد • بانتظار إعادة الاتصال'); }
+      else { await reconnectViewer('انقطع اتصال البث'); }
       return;
     }
     if (peerSince != null && !connected && now.difference(peerSince!) > const Duration(seconds: 60)) {
-      if (host) { await releaseViewer('تعذّر اتصال المشاهد • بانتظار مشاهد جديد'); }
-      else { await finish('تعذّر الاتصال • جرّب شبكة أخرى أو إعداد TURN', closeStage: false); }
+      if (host) { await releaseViewer('تعذّر اتصال المشاهد • بانتظار إعادة الاتصال'); }
+      else { await reconnectViewer('تعذّر الاتصال بالبث'); }
       return;
-    }
-    if (disconnectedAt != null && now.difference(disconnectedAt!) > const Duration(seconds: 12)) {
-      if (host) { await releaseViewer('انقطع المشاهد • بانتظار مشاهد جديد'); }
-      else { await finish('انقطع اتصال البث', closeStage: false); }
     }
     refresh();
   }
@@ -2703,6 +2769,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     if (!ready || !mayHost || working || checkingRoom || onStage || fresh(room) || !signed) return;
     final value = title.text.trim();
     if (value.isEmpty || value.length > 80) { note('أدخل عنواناً من 1 إلى 80 حرفاً.'); return; }
+    cancelReconnect();
     final g = ++generation;
     working = true; host = true; frontCamera = true; cameraNote = '';
     captureZoom = 1.0; zoomNote = ''; adjustingZoom = false;
@@ -2740,10 +2807,11 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     } finally { if (alive) { working = false; refresh(); } }
   }
 
-  Future<void> joinViewer() async {
+  Future<void> joinViewer({String? retrySession}) async {
     if (!member || !ready || working || checkingRoom || onStage || !fresh(room) || !signed || room?['host'] == uid) return;
     final id = room?['session']; final roomHost = room?['host'];
-    if (id is! String || roomHost is! String) return;
+    if (id is! String || roomHost is! String || (retrySession != null && retrySession != id)) return;
+    if (retrySession == null) cancelReconnect();
     final g = ++generation;
     working = true; host = false; final token = db.collection('vipLivePilotSignals').doc().id; note('محاولة الانضمام إلى البث');
     try {
@@ -2760,8 +2828,19 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       attempt = token; session = id; peerSince = DateTime.now();
       signalNote = 'Firebase: تم إرسال طلب المشاهدة';
       watchSignal(id, g); note('بانتظار اتصال المضيف • لن تُفتح كاميرتك أو ميكروفونك');
-    } catch (error) { if (valid(g)) note('تعذّر الانضمام: ${errorCode(error)}. اضغط تحديث الغرفة وحاول مجدداً.'); }
-    finally { if (alive) { working = false; refresh(); } }
+    } catch (error) {
+      if (valid(g)) {
+        final code = errorCode(error);
+        if (code == 'permission-denied' || code == 'unauthenticated' || code == 'ended' ||
+            (code == 'seat occupied' && retrySession == null)) {
+          cancelReconnect();
+          note('تعذّر الانضمام: $code. اضغط تحديث الغرفة وحاول مجدداً.');
+        } else {
+          await dropSignal(id, token);
+          if (valid(g)) queueReconnect(id, 'تعذّر الانضمام مؤقتاً');
+        }
+      }
+    } finally { if (alive) { working = false; refresh(); } }
   }
 
   void watchSignal(String id, int g) {
@@ -2776,7 +2855,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
           activeAttempt = null;
           signalNote = 'بانتظار طلب المشاهد';
           if (valid(g)) note('الكاميرا جاهزة • بانتظار مشاهد');
-        } else { await finish('انتهت جلسة المشاهدة', closeStage: false); }
+        } else { await reconnectViewer('انقطعت جلسة المشاهدة'); }
         return;
       }
       final signalState = data['state'];
@@ -2805,27 +2884,87 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
       } else if (!host && data['state'] == 'offered' && peer == null) {
         processing = true;
         try { await answerHost(id, g, data['offer'] as String); }
-        catch (error) { if (valid(g)) await finish('تعذّر استقبال البث: ${errorCode(error)}', closeStage: false); }
+        catch (error) { if (valid(g)) {
+          final code = errorCode(error);
+          if (code == 'permission-denied' || code == 'unauthenticated') { await finish('تعذّر استقبال البث: $code', closeStage: false); }
+          else { await reconnectViewer('تعذّر استقبال البث: $code'); }
+        } }
         finally { processing = false; }
       }
-    }).listen((_) {}, onError: (Object error) { if (valid(g)) finish('تعذّر الوصول إلى جلسة البث: ${errorCode(error)}'); });
+    }).listen((_) {}, onError: (Object error) {
+      if (!valid(g)) return;
+      final code = errorCode(error);
+      if (code == 'permission-denied' || code == 'unauthenticated') {
+        finish('تعذّر الوصول إلى جلسة البث: $code', closeStage: false);
+      } else {
+        signalWatch?.cancel(); signalWatch = null;
+        signalNote = 'انقطع الاتصال بـ Firebase • جاري إعادة المحاولة';
+        refresh();
+      }
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> liveIceServers(int g) async {
+    final servers = <Map<String, dynamic>>[
+      {'urls': 'stun:stun.l.google.com:19302'},
+      {'urls': 'stun:stun.cloudflare.com:3478'}
+    ];
+    final endpoint = Uri.tryParse(turnEndpoint);
+    if (turnEndpoint.isEmpty || endpoint == null || endpoint.scheme != 'https' || endpoint.host.isEmpty) {
+      relayNote = 'اتصال مباشر • السيرفر الاحتياطي غير مفعّل بعد';
+      return servers;
+    }
+    try {
+      final token = await auth.currentUser?.getIdToken();
+      check(g);
+      if (token == null) throw StateError('no token');
+      final response = await http.post(endpoint,
+        headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 12));
+      check(g);
+      if (response.statusCode != 200) throw StateError('relay unavailable');
+      final body = jsonDecode(response.body);
+      final entries = body is Map ? body['iceServers'] : null;
+      if (entries is! List || entries.length > 12) throw StateError('invalid relay config');
+      bool hasRelay = false;
+      final extra = <Map<String, dynamic>>[];
+      for (final entry in entries) {
+        if (entry is! Map) continue;
+        final raw = entry['urls'];
+        final urls = (raw is String ? [raw] : raw is List ? raw.whereType<String>().toList() : <String>[])
+            .where((u) => u.startsWith('turn:') || u.startsWith('turns:')).toList();
+        if (urls.isEmpty || entry['username'] is! String || entry['credential'] is! String) continue;
+        extra.add({'urls': urls, 'username': entry['username'], 'credential': entry['credential']});
+        hasRelay = true;
+      }
+      if (!hasRelay) throw StateError('no relay');
+      servers.addAll(extra);
+      relayNote = 'السيرفر الاحتياطي متاح • اختيار أفضل مسار تلقائياً';
+    } catch (_) {
+      check(g);
+      relayNote = 'السيرفر الاحتياطي غير متاح مؤقتاً • محاولة الاتصال المباشر';
+    }
+    refresh();
+    return servers;
   }
 
   Future<RTCPeerConnection> createPeer(int g) async {
-    final p = await createPeerConnection({'sdpSemantics': 'unified-plan', 'iceServers': [{'urls': 'stun:stun.l.google.com:19302'}]});
+    final servers = await liveIceServers(g);
+    check(g);
+    final p = await createPeerConnection({'sdpSemantics': 'unified-plan', 'iceServers': servers});
     if (!valid(g)) { await p.close(); await p.dispose(); throw StateError('closed'); }
     peer = p; final pg = ++peerGeneration;
     peerSince = DateTime.now(); answerApplied = false; connected = false; disconnectedAt = null;
     p.onConnectionState = (state) {
       if (!peerValid(p, pg)) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        connected = true; disconnectedAt = null;
+        connected = true; disconnectedAt = null; connectedSince ??= DateTime.now();
         signalNote = 'تم إنشاء اتصال WebRTC';
         note(host ? 'بث مباشر • مشاهد واحد متصل' : 'تم الاتصال • بانتظار وصول الصوت والصورة');
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
-        connected = false; disconnectedAt ??= DateTime.now(); note('انقطع الاتصال • جاري التحقق');
+        connected = false; connectedSince = null; disconnectedAt ??= DateTime.now(); note('انقطع الاتصال • جاري التحقق');
       } else { note('جاري الاتصال بالبث'); }
     };
     if (!host) {
@@ -3097,7 +3236,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
 
   Future<void> clearPeer() async {
     final p = peer; peer = null; ++peerGeneration;
-    connected = false; answerApplied = false; peerSince = null; disconnectedAt = null;
+    connected = false; answerApplied = false; peerSince = null; disconnectedAt = null; connectedSince = null;
     audioReady = false; audioPlaying = false; audioStarting = false; audioNote = 'بانتظار مسار الصوت';
     videoTrackReady = false; videoFrameReady = false; audioTracks = 0; videoTracks = 0;
     if (rendererReady && !disposed && !host) video.srcObject = null;
@@ -3112,7 +3251,7 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     try { await db.runTransaction((tx) async {
       final ref = signal(id); final s = await tx.get(ref);
       if (s.data()?['attempt'] == token) tx.delete(ref);
-    }); } catch (_) {}
+    }).timeout(const Duration(seconds: 8)); } catch (_) {}
   }
   Future<void> endStage(String id, String owner) async {
     try { await db.runTransaction((tx) async {
@@ -3129,8 +3268,9 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     await clearPeer(); await dropSignal(id, token);
     if (session == id && alive) note(status);
   }
-  Future<void> finish(String status, {bool closeStage = true}) async {
+  Future<void> finish(String status, {bool closeStage = true, bool preserveRetry = false}) async {
     if (ending) return;
+    cancelReconnect(reset: !preserveRetry);
     ending = true; ++generation;
     final id = session, owner = uid;
     final wasHost = host; final token = wasHost ? activeAttempt : attempt;
@@ -3149,13 +3289,13 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
     host = false; working = false; processing = false; micOff = false; camOff = false;
     frontCamera = true; switchingCamera = false; cameraNote = '';
     fullVideo = false; captureZoom = 1.0; adjustingZoom = false; zoomNote = '';
-    lastHeartbeat = null; ending = false; note(status);
+    lastHeartbeat = null; heartbeatBusy = false; ending = false; note(status);
   }
 
   @override
   void dispose() {
     disposed = true; ++generation;
-    clock?.cancel(); stageWatch?.cancel(); signalWatch?.cancel(); authWatch?.cancel();
+    clock?.cancel(); retryTimer?.cancel(); stageWatch?.cancel(); signalWatch?.cancel(); authWatch?.cancel();
     final id = session, owner = uid; final wasHost = host;
     final token = wasHost ? activeAttempt : attempt;
     final stream = camera; camera = null;
@@ -3269,11 +3409,12 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
               const SizedBox(height: 12),
               Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14)),
               const SizedBox(height: 8),
-              Text('V2.2.10 • $roomNote', textAlign: TextAlign.center,
+              Text('V2.2.11 • $roomNote', textAlign: TextAlign.center,
                 style: const TextStyle(color: gold, fontSize: 13)),
               if (onStage) ...[
                 const SizedBox(height: 5),
                 Text(signalNote, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                Text(relayNote, textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 12)),
                 if (!host) Text(
                   'الصورة: ${videoFrameReady ? 'وصلت' : (videoTrackReady ? 'وصل المسار • بانتظار الصورة' : 'لم يصل المسار')}',
                   textAlign: TextAlign.center, style: const TextStyle(color: gold, fontSize: 13)),
@@ -3308,7 +3449,8 @@ class _VipLivePilotPageState extends State<VipLivePilotPage> {
                 ]),
               ] else if (ready && member && !working && !ending) ...[
                 const SizedBox(height: 12),
-                if (active && room?['host'] != uid) control(Icons.play_circle_fill, 'مشاهدة البث', checkingRoom ? null : joinViewer),
+                if (reconnectRoom != null) control(Icons.cancel_outlined, 'إلغاء إعادة الاتصال', () { cancelReconnect(); note('تم إلغاء إعادة الاتصال'); }),
+                if (active && room?['host'] != uid && reconnectRoom == null) control(Icons.play_circle_fill, 'مشاهدة البث', checkingRoom ? null : () => joinViewer()),
                 if (!active && mayHost) ...[
                   TextField(controller: title, maxLength: 80, decoration: const InputDecoration(labelText: 'عنوان البث', prefixIcon: Icon(Icons.edit, color: gold))),
                   control(Icons.videocam, 'بدء بث الكاميرا والصوت', checkingRoom || initializing ? null : startHost),

@@ -1,0 +1,51 @@
+name: Build and optionally publish backup site
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-pages
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.event_name == 'workflow_dispatch' || vars.BACKUP_PAGES_PROJECT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare and build standalone HTTPS hosting bundle
+        env:
+          LIVE_TURN_ENDPOINT: ${{ vars.LIVE_TURN_ENDPOINT }}
+        run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+          flutter build web --release --base-href "/" --dart-define="LIVE_TURN_ENDPOINT=$LIVE_TURN_ENDPOINT"
+          test -f build/web/index.html
+          grep -F '<base href="/">' build/web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ma-production-standalone-web
+          path: build/web/
+          include-hidden-files: true
+      - name: Publish backup to Cloudflare Pages (only after setup)
+        if: github.ref == 'refs/heads/main' && vars.BACKUP_PAGES_PROJECT != ''
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          PROJECT: ${{ vars.BACKUP_PAGES_PROJECT }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx --yes wrangler@4 pages deploy build/web --project-name "$PROJECT" --branch main
