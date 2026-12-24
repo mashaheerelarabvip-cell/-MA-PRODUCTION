@@ -73,6 +73,23 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
+
+  // Keep the original phone layout; limit and reorganize wide landscape windows.
+  bool get _laptop {
+    final size = MediaQuery.sizeOf(context);
+    return size.width >= 760 && size.width > size.height;
+  }
+
+  Widget _desktopWidth(Widget child) => _laptop
+      ? Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: child,
+          ),
+        )
+      : child;
+
   bool follow = false;
   bool like = false;
   bool booked = false;
@@ -256,15 +273,15 @@ class _ShellState extends State<Shell> {
     ClipRRect(borderRadius:BorderRadius.circular(18),child:Image.memory(_serviceHeader,fit:BoxFit.fitWidth)),
     const Center(child:Text('صور توضيحية • الخدمات',style:TextStyle(color:gold,fontSize:11))),
     const SizedBox(height:10),
-    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.55,crossAxisSpacing:7,mainAxisSpacing:9,
+    GridView.count(crossAxisCount:_laptop ? 3 : 2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.55,crossAxisSpacing:7,mainAxisSpacing:9,
       children:[for(int i=0;i<10;i++) serviceCard(i,sections.keys.elementAt(i))]),
     const SizedBox(height:12),
-    GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.2,crossAxisSpacing:8,mainAxisSpacing:8,
+    GridView.count(crossAxisCount:_laptop ? 3 : 2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),childAspectRatio:2.2,crossAxisSpacing:8,mainAxisSpacing:8,
       children:[for(final e in sections.entries.skip(10)) jewel(e.value,e.key,()=>detail(e.key))]),
   ]);
 
-  Widget tiles() => GridView.count(crossAxisCount: 2, shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(), childAspectRatio: 1.45,
+  Widget tiles() => GridView.count(crossAxisCount: _laptop ? 3 : 2, shrinkWrap: true,
+    physics: const NeverScrollableScrollPhysics(), childAspectRatio: _laptop ? 1.30 : 1.45,
     crossAxisSpacing: 10, mainAxisSpacing: 10,
     children: sections.entries.map((e) => jewel(e.value, e.key, () => detail(e.key))).toList());
 
@@ -286,21 +303,51 @@ class _ShellState extends State<Shell> {
   int demoHearts = 0;
   Widget luxuryStage() => Container(margin:const EdgeInsets.all(8),padding:const EdgeInsets.all(3),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(colors:[Color(0xffffd78a),Color(0xffa52229),Color(0xfffff0b0),Color(0xffe62a38)]),boxShadow:const [BoxShadow(color:Color(0x99ff263a),blurRadius:20)]),child:ClipRRect(borderRadius:BorderRadius.circular(21),child:Column(children:[
     Container(color:const Color(0xff290911),padding:const EdgeInsets.all(9),child:Row(children:[const Expanded(child:Text('مسرح مشاهير العرب',style:TextStyle(color:gold,fontWeight:FontWeight.bold))),const Text('عرض تجريبي',style:TextStyle(color:Colors.white70,fontSize:11))])),
-    AspectRatio(aspectRatio:1.15,child:Stack(fit:StackFit.expand,children:[Image.memory(_luxStage,fit:BoxFit.cover),const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x990e0509)]))),Positioned(top:8,right:8,child:Column(children:[for(final e in [Icons.emoji_events,Icons.card_giftcard,Icons.bar_chart,Icons.event]) Padding(padding:const EdgeInsets.only(bottom:7),child:Material(color:const Color(0xdd310b16),borderRadius:BorderRadius.circular(12),child:IconButton(tooltip:'ميزة قيد التطوير',onPressed:()=>ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('الميزة قيد التطوير'))),icon:Icon(e,color:gold))))])),Positioned(bottom:8,left:8,right:8,child:Row(children:[Expanded(child:FilledButton(onPressed:()=>detail('المحادثات Chat'),child:const Text('المحادثات'))),IconButton(onPressed:()=>setState(()=>demoHearts++),icon:const Icon(Icons.favorite,color:Color(0xffff4265))),Text('$demoHearts',style:const TextStyle(color:Colors.white))]))])),
+    AspectRatio(aspectRatio:1.15,child:Stack(fit:StackFit.expand,children:[Image.memory(_luxStage,fit:BoxFit.cover),const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x990e0509)]))),Positioned(top:8,right:8,child:Column(children:[for(final e in [Icons.emoji_events,Icons.card_giftcard,Icons.bar_chart,Icons.event]) Padding(padding:const EdgeInsets.only(bottom:7),child:Material(color:const Color(0xdd310b16),borderRadius:BorderRadius.circular(12),child:IconButton(tooltip:'ميزة قيد التطوير',visualDensity:_laptop ? VisualDensity.compact : null,onPressed:()=>ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('الميزة قيد التطوير'))),icon:Icon(e,color:gold))))])),Positioned(bottom:8,left:8,right:8,child:Row(children:[Expanded(child:FilledButton(onPressed:()=>detail('المحادثات Chat'),child:const Text('المحادثات'))),IconButton(onPressed:()=>setState(()=>demoHearts++),icon:const Icon(Icons.favorite,color:Color(0xffff4265))),Text('$demoHearts',style:const TextStyle(color:Colors.white))]))])),
     const Padding(padding:EdgeInsets.all(8),child:Text('صورة توضيحية • لا يوجد بث فعلي',style:TextStyle(color:gold,fontSize:11))),
     SizedBox(height:82,child:ListView.separated(padding:const EdgeInsets.all(6),scrollDirection:Axis.horizontal,itemCount:7,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(_,i)=>InkWell(onTap:()=>setState(()=>tab=1),child:Column(children:[auroraPortrait(i+1,49),const Text('نموذج',style:TextStyle(fontSize:10))]))))
   ])));
-  Widget home() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+  Widget _phoneHome() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Image.memory(_luxHeader,fit:BoxFit.contain),
-    const Center(child:Text('AURORA LUXURY • V2.2 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
+    const Center(child:Text('AURORA LUXURY • V2.2.1 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
     luxuryStage(),
     Padding(padding:const EdgeInsets.all(8),child:Row(children:[shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')),shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)),shortcut(Icons.lock_outline,'الخاص',()=>detail('المحادثات الخاصة')),shortcut(Icons.diamond,'VIP',()=>setState(()=>tab=4))])),
     Padding(padding:const EdgeInsets.all(10),child:tiles())
   ]);
 
+  Widget home() {
+    if (!_laptop) return _phoneHome();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: Image.memory(_luxHeader, fit: BoxFit.contain),
+        ),
+      ),
+      const Center(child: Text('AURORA LUXURY • V2.2.1 • صور توضيحية',
+        style: TextStyle(color: gold, fontSize: 10))),
+      const SizedBox(height: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: 4, child: luxuryStage()),
+        Expanded(flex: 5, child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(children: [
+              shortcut(Icons.newspaper, 'الأخبار', () => detail('الدعم الإعلامي')),
+              shortcut(Icons.event, 'الحفلات', () => setState(() => tab = 2)),
+              shortcut(Icons.lock_outline, 'الخاص', () => detail('المحادثات الخاصة')),
+              shortcut(Icons.diamond, 'VIP', () => setState(() => tab = 4)),
+            ]),
+          ),
+          Padding(padding: const EdgeInsets.all(8), child: tiles()),
+        ])),
+      ]),
+    ]);
+  }
+
   Widget stars() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     sectionTitle('عالم النجوم', 'ملفات افتراضية للمعاينة'),
-    GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+    GridView.count(crossAxisCount: _laptop ? 4 : 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
       childAspectRatio: .95, crossAxisSpacing: 10, mainAxisSpacing: 10, children: [
       for (final role in ['فنان غنائي', 'إعلامي', 'موسيقي', 'ممثل'])
         panel(Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -399,15 +446,15 @@ class _ShellState extends State<Shell> {
           ),
         ),
         body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff8c1028),Color(0xff390a17),Color(0xff100509)])), child: SafeArea(
-          child: ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?0:12), children: [
-            if(tab!=0) const Text('AURORA LUXURY • V2.2 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+          child: _desktopWidth(ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
+            if(tab!=0) const Text('AURORA LUXURY • V2.2.1 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
             [home,stars,live,servicesLuxury,membership][tab](),
-          ]))),
-        bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Row(children:[
+          ])))),
+        bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
           for(var i=0;i<5;i++) Expanded(child:InkWell(onTap:()=>setState(()=>tab=i),borderRadius:BorderRadius.circular(15),child:Column(mainAxisSize:MainAxisSize.min,children:[
             Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),gradient:(tab==i||i==2)?const LinearGradient(colors:[Color(0xffb85a30),Color(0xff8d122c),Color(0xff370b18)]):null,border:(tab==i||i==2)?Border.all(color:gold.withOpacity(.65)):null),child:Icon([Icons.home_outlined,Icons.star_outline,Icons.live_tv,Icons.apps,Icons.workspace_premium][i],color:tab==i?gold:Colors.white70,size:23)),
             const SizedBox(height:3),Text(['الرئيسية','النجوم','بث مباشر','الخدمات','VIP'][i],style:TextStyle(fontSize:10,color:tab==i?gold:Colors.white70))])))
-        ]))),
+        ]))))),
       );
 }
 
