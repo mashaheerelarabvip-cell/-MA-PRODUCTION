@@ -52,7 +52,7 @@ class _AuroraFrame extends StatelessWidget {
         colors: [Color(0xffffe3a5), Color(0xff962031),
           Color(0xffff8c51), Color(0xffe7bd72), Color(0xff95203c)]),
       boxShadow: const [
-        BoxShadow(color: Color(0x55ed123b), blurRadius: 14),
+        BoxShadow(color: Color(0x77ed123b), blurRadius: 19),
         BoxShadow(color: Color(0x22ffc36a), blurRadius: 4),
       ],
     ),
@@ -62,7 +62,7 @@ class _AuroraFrame extends StatelessWidget {
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft, end: Alignment.bottomRight,
-            colors: [Color(0xff65111c), Color(0xff28080f), Color(0xff120509)])),
+            colors: [Color(0xff390a10), Color(0xff1a070a), Color(0xff090305)])),
         child: CustomPaint(
           painter: const _AuroraRibbons(),
           child: Padding(padding: padding, child: child),
@@ -118,13 +118,13 @@ class VIP extends StatelessWidget {
       localizationsDelegates:
           GlobalMaterialLocalizations.delegates,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xff10070c),
+        scaffoldBackgroundColor: const Color(0xff0b0406),
         appBarTheme: const AppBarTheme(backgroundColor: Color(0xff310914), foregroundColor: gold, centerTitle: true),
-        navigationBarTheme: const NavigationBarThemeData(backgroundColor:Color(0xff250b14),indicatorColor:Color(0xff8e1531)),
+        navigationBarTheme: const NavigationBarThemeData(backgroundColor:Color(0xff20070c),indicatorColor:Color(0xff8e1531)),
         colorScheme: const ColorScheme.dark(
           primary: gold,
           secondary: gold,
-          surface: Color(0xff28131c),
+          surface: Color(0xff1b090e),
         ),
       ),
       home: const Shell(),
@@ -187,9 +187,9 @@ class _ShellState extends State<Shell> {
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             colors: [
-              Color(0xff661329),
-              Color(0xff2a0b17),
-              Color(0xff16090f),
+              Color(0xff410b13),
+              Color(0xff19070b),
+              Color(0xff090305),
             ],
           ),
           border: Border.all(
@@ -306,7 +306,7 @@ class _ShellState extends State<Shell> {
     child: Container(padding: const EdgeInsets.all(9), decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(18),
       gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-        colors: [Color(0xff5a1929), Color(0xff211018), Color(0xff10070c)]),
+        colors: [Color(0xff5a1929), Color(0xff211018), Color(0xff0b0406)]),
       border: Border.all(color: gold.withOpacity(.48)),
       boxShadow: [BoxShadow(color: const Color(0xffb21b3c).withOpacity(.22), blurRadius: 12)]),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -404,7 +404,7 @@ class _ShellState extends State<Shell> {
         key: const ValueKey('laptop-services'),
         padding: const EdgeInsets.all(8),
         children: [
-          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.4 تجريبي',
+          const SizedBox(height: 14, child: Text('AURORA LUXURY • V2.2.5 تجريبي',
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 10))),
           const SizedBox(height: 4),
           Center(child: SizedBox(height: headerHeight, width: gridWidth,
@@ -465,7 +465,7 @@ class _ShellState extends State<Shell> {
   ])));
   Widget _phoneHome() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     Image.memory(_luxHeader,fit:BoxFit.contain),
-    const Center(child:Text('AURORA LUXURY • V2.2.4 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
+    const Center(child:Text('AURORA LUXURY • V2.2.5 • صور توضيحية',style:TextStyle(color:gold,fontSize:10))),
     luxuryStage(),
     Padding(padding:const EdgeInsets.all(8),child:Row(children:[shortcut(Icons.newspaper,'الأخبار',()=>detail('الدعم الإعلامي')),shortcut(Icons.event,'الحفلات',()=>setState(()=>tab=2)),shortcut(Icons.lock_outline,'الخاص',()=>detail('المحادثات الخاصة')),shortcut(Icons.diamond,'VIP',()=>setState(()=>tab=4))])),
     Padding(padding:const EdgeInsets.all(10),child:tiles())
@@ -593,7 +593,7 @@ class _ShellState extends State<Shell> {
         Center(child: SizedBox(height: headerHeight,
           child: Image.memory(_luxHeader, fit: BoxFit.contain))),
         const SizedBox(height: 14, child: Center(child: Text(
-          'AURORA LUXURY • V2.2.4 • صور توضيحية',
+          'AURORA LUXURY • V2.2.5 • صور توضيحية',
           style: TextStyle(color: gold, fontSize: 10)))),
         const SizedBox(height: 10),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -639,6 +639,7 @@ class _ShellState extends State<Shell> {
           const Text('ملف نموذجي', style: TextStyle(fontSize: 11, color: Colors.white60))]))])]);
 
   Widget live() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    _AuroraFrame(padding: const EdgeInsets.all(5), child: _laptopStage(380)),
     sectionTitle('VIP LIVE & TOURS', 'الحفلات والجولات الفنية'),
     panel(Column(children: [const Icon(Icons.play_circle_outline, size: 72, color: gold), heading('ليلة مع النجوم'),
       const Text('عرض توضيحي • البث غير مفعل'), const SizedBox(height: 10),
@@ -696,7 +697,7 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          backgroundColor: const Color(0xff250b14),
+          backgroundColor: const Color(0xff20070c),
           actions: [
             IconButton(
               icon: const Icon(
@@ -727,9 +728,9 @@ class _ShellState extends State<Shell> {
             ],
           ),
         ),
-        body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff8c1028),Color(0xff390a17),Color(0xff100509)])), child: SafeArea(
+        body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff4d0914),Color(0xff1b050a),Color(0xff090305)])), child: SafeArea(
           child: _desktopWidth(_laptop && tab == 0 ? _laptopHome() : _laptop && tab == 3 ? _laptopServices() : ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
-            if(tab!=0) const Text('AURORA LUXURY • V2.2.4 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
+            if(tab!=0) const Text('AURORA LUXURY • V2.2.5 تجريبي',style:TextStyle(color:Colors.white54,fontSize:11)),
             [home,stars,live,servicesLuxury,membership][tab](),
           ])))),
         bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
@@ -920,7 +921,7 @@ class _AccountPageState extends State<AccountPage> {
       body: DecoratedBox(
         decoration: const BoxDecoration(gradient: RadialGradient(
           center: Alignment(0, -.65), radius: 1.2,
-          colors: [Color(0xff570b1d), Color(0xff200710), Color(0xff100509)])),
+          colors: [Color(0xff690d1b), Color(0xff190509), Color(0xff090305)])),
         child: SafeArea(child: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.userChanges(),
         builder: (context, snapshot) {
@@ -930,7 +931,7 @@ class _AccountPageState extends State<AccountPage> {
             return const Center(child: CircularProgressIndicator(color: gold));
           }
           return Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
+            constraints: const BoxConstraints(maxWidth: 460),
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
               children: [_AuroraFrame(
@@ -945,7 +946,7 @@ class _AccountPageState extends State<AccountPage> {
                   boxShadow: const [BoxShadow(color: Color(0x88e81d35), blurRadius: 26)],
                 ),
                 child: ClipOval(child: Image.asset(
-                  'assets/logo.png', width: 108, height: 108, fit: BoxFit.cover,
+                  'assets/logo.png', width: 88, height: 88, fit: BoxFit.cover,
                 )),
               )),
               const SizedBox(height: 14),
@@ -963,7 +964,9 @@ class _AccountPageState extends State<AccountPage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: gold),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
+              const Text('AURORA RED LUXURY • V2.2.5', textAlign: TextAlign.center, style: TextStyle(color: gold, fontSize: 11, letterSpacing: 1.2)),
+              const SizedBox(height: 12),
               if (user == null) ...[
                 Text(register ? 'انضم إلى مشاهير العرب' : 'أهلاً بك من جديد',
                   textAlign: TextAlign.center,
@@ -1097,8 +1100,8 @@ class _AccountPageState extends State<AccountPage> {
                 FilledButton(
                   onPressed: busy ? null : submit,
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffb91330),
-                    foregroundColor: const Color(0xffffe7b2),
+                    backgroundColor: gold,
+                    foregroundColor: ink,
                     minimumSize: const Size(0, 52),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                     side: const BorderSide(color: gold),
@@ -2354,7 +2357,7 @@ class _VipCallPageState extends State<VipCallPage> {
     final d=data;final t=d?['createdAt'];final fresh=t is Timestamp && DateTime.now().difference(t.toDate())<const Duration(seconds:60);
     final incoming=d?['state']=='ringing'&&d?['callee']==widget.uid&&fresh;
     final available=d==null||d['state']=='ended'||(t is Timestamp&&DateTime.now().difference(t.toDate())>Duration(seconds:d['state']=='ringing'?60:300));
-    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2.4':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+    return PopScope(canPop:!busy&&session==null,child:Scaffold(appBar:AppBar(title:Text(privateMode?'VIP PRIVATE CALLS • V2.2.5':'VIP SMART CALLS • V2.0')),body:Center(child:SingleChildScrollView(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
       if(!(videoCall && session!=null)) Container(padding:const EdgeInsets.all(24),decoration:BoxDecoration(shape:BoxShape.circle,color:const Color(0xff29242c),border:Border.all(color:gold,width:2)),child:const Icon(Icons.phone_in_talk,color:gold,size:56)),const SizedBox(height:20),if(peer!=null) Padding(padding:const EdgeInsets.symmetric(horizontal:32),child:ChatIdentity(uid:peer!)),const SizedBox(height:12),Text(status,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),const SizedBox(height:8),Text(videoCall && session!=null ? 'مكالمة فيديو تجريبية' : 'اتصال صوتي تجريبي • لا تشارك معلومات شخصية'),const SizedBox(height:20),
       SizedBox(width:1,height:1,child:RTCVideoView(renderer)),
       if(ready&&!ringEnabled) TextButton.icon(onPressed:enableRing,icon:const Icon(Icons.notifications_active),label:const Text('تفعيل رنّة الاتصال')),
