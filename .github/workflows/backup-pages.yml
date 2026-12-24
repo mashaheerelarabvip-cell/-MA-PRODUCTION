@@ -25,13 +25,16 @@ jobs:
       - name: Prepare and build standalone HTTPS hosting bundle
         env:
           LIVE_TURN_ENDPOINT: ${{ vars.LIVE_TURN_ENDPOINT }}
+          VIP_REELS_VIDEO_ENABLED: ${{ vars.VIP_REELS_VIDEO_ENABLED }}
+          VIP_REELS_VIDEO_ENDPOINT: ${{ vars.VIP_REELS_VIDEO_ENDPOINT }}
+          VIP_REELS_VIDEO_PUBLIC_KEY: ${{ vars.VIP_REELS_VIDEO_PUBLIC_KEY }}
         run: |
           mkdir -p lib assets
           cp main.dart news.dart lib/
           cp logo.png cover.png reference.png assets/
           flutter create --platforms=web --project-name arab_vip .
           flutter pub get
-          flutter build web --release --base-href "/" --dart-define="LIVE_TURN_ENDPOINT=$LIVE_TURN_ENDPOINT"
+          flutter build web --release --base-href "/" --dart-define="LIVE_TURN_ENDPOINT=$LIVE_TURN_ENDPOINT" --dart-define="VIP_REELS_VIDEO_ENABLED=$VIP_REELS_VIDEO_ENABLED" --dart-define="VIP_REELS_VIDEO_ENDPOINT=$VIP_REELS_VIDEO_ENDPOINT" --dart-define="VIP_REELS_VIDEO_PUBLIC_KEY=$VIP_REELS_VIDEO_PUBLIC_KEY"
           test -f build/web/index.html
           grep -F '<base href="/">' build/web/index.html
       - uses: actions/upload-artifact@v4
