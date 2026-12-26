@@ -13,6 +13,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'reel_video_io.dart' if (dart.library.html) 'reel_video_web.dart';
 import 'reel_video_validation.dart';
+import 'reel_converter.dart' if (dart.library.html) 'reel_converter_web.dart';
 
 const _gold = Color(0xffe5c477);
 const _ink = Color(0xff14090e);
@@ -222,15 +223,14 @@ class _ReelComposerState extends State<_ReelComposer> {
   bool get canVideo => _videoEnabled && widget.admin;
   Future<void> pick(bool isVideo, {bool fromGallery = false}) async {
     if (busy || (isVideo && !canVideo)) return;
-    setState(() { busy = true; note = ''; });
+    setState(() { busy = true; note = ''; progress = null; });
     try {
       final picker = ImagePicker();
-      // On iOS browsers the generic video gallery can return QuickTime/MOV.
-      // Give administrators a real MP4 file chooser as the default web path.
+      // Both iPhone gallery MOV and MP4 are accepted for local preparation.
       final file = isVideo
         ? (kIsWeb && !fromGallery
           ? await files.openFile(acceptedTypeGroups: const [
-              files.XTypeGroup(label: 'MP4', extensions: ['mp4'], mimeTypes: ['video/mp4']),
+              files.XTypeGroup(label: 'MOV / MP4', extensions: ['mp4','mov'], mimeTypes: ['video/mp4','video/quicktime']),
             ])
           : await picker.pickVideo(source: ImageSource.gallery))
         : await picker.pickImage(source: ImageSource.gallery, maxWidth: 900, maxHeight: 1200, imageQuality: 80);
@@ -243,14 +243,29 @@ class _ReelComposerState extends State<_ReelComposer> {
       setState(() { data = null; video = false; consent = false; videoFileName = null; note = 'جارٍ قراءة الملف…'; });
       final size = await file.length().timeout(const Duration(seconds: 30));
       if (isVideo) {
-        validateReelVideoSize(size);
+        if (kIsWeb) {
+          if (size < 1 || size > 50 * 1024 * 1024) {
+            throw StateError('اختر فيديو MOV أو MP4 لا يتجاوز 50 MB.');
+          }
+        } else {
+          validateReelVideoSize(size);
+        }
       } else if (size < 1 || size > 8*1024*1024) {
         throw StateError('اختر صورة أصغر.');
       }
       final bytes = await file.readAsBytes().timeout(const Duration(seconds: 30));
       if (isVideo) {
-        validateReelVideoBytes(bytes);
-        if (mounted) setState(() { data = bytes; video = true; consent = false; videoFileName = file.name; note = ''; });
+        if (!mounted) return;
+        setState(() { note = 'VIP Video Converter • جارٍ تجهيز الفيديو…'; progress = 0; });
+        final prepared = await prepareReelVideo(bytes, (p) {
+          if (mounted) setState(() => progress = p.clamp(0, 1).toDouble());
+        });
+        validateReelVideoBytes(prepared);
+        if (mounted) setState(() {
+          data = prepared; video = true; consent = false;
+          videoFileName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '') + '.mp4';
+          note = 'تم تجهيز الفيديو. شاهد المعاينة ثم وافق على الإرسال للمراجعة.';
+        });
       } else {
         final decoded = img.decodeImage(bytes);
         if (decoded == null) throw StateError('اختر صورة صالحة.');
@@ -266,9 +281,9 @@ class _ReelComposerState extends State<_ReelComposer> {
         if (mounted) setState(() { data = jpg; video = false; consent = false; note = ''; });
       }
     } on TimeoutException {
-      if (mounted) setState(() => note = 'تعذّرت قراءة الملف. اختر MP4 محفوظاً على الجهاز وحاول مجدداً.');
+      if (mounted) setState(() => note = 'انتهت مهلة قراءة أو تحويل الفيديو. اختر مقطعاً أقصر وحاول مجدداً.');
     } catch (e) { if (mounted) setState(() => note = _error(e)); }
-    finally { if (mounted) setState(() => busy = false); }
+    finally { if (mounted) setState(() { busy = false; progress = null; }); }
   }
   Future<void> submit() async {
     final bytes = data;
@@ -309,7 +324,7 @@ class _ReelComposerState extends State<_ReelComposer> {
           const SizedBox(height: 12),
           Wrap(alignment:WrapAlignment.center,spacing:8,children:[
             FilledButton.icon(onPressed:busy?null:()=>pick(false),icon:const Icon(Icons.image_outlined),label:const Text('صورة')),
-            if (widget.admin) OutlinedButton.icon(onPressed:busy||!canVideo?null:()=>pick(true),icon:const Icon(Icons.video_library_outlined),label:const Text('فيديو MP4')),
+            if (widget.admin) OutlinedButton.icon(onPressed:busy||!canVideo?null:()=>pick(true),icon:const Icon(Icons.video_library_outlined),label:const Text(kIsWeb ? 'فيديو MOV / MP4' : 'فيديو MP4')),
           ]),
           if (canVideo && kIsWeb) TextButton.icon(
             onPressed:busy?null:()=>pick(true, fromGallery:true),
@@ -320,7 +335,7 @@ class _ReelComposerState extends State<_ReelComposer> {
               textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_gold)),
             const Text('أكد ملكية الملف أدناه لإرساله للمراجعة.',textAlign:TextAlign.center),
           ],
-          if (canVideo && kIsWeb) const Text('اختر فيديو MP4 من الملفات. إذا كان الفيديو MOV، حوّله إلى MP4 أولاً.',
+          if (canVideo && kIsWeb) const Text('VIP Video Converter • تحويل تلقائي إلى MP4 على جهازك. اختر MOV أو MP4 حتى 50 MB؛ الناتج حتى 6 MB.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),
           if (canVideo) const Text('تجربة خاصة للإدارة • MP4 مع الصوت حتى 6 MB • لا يظهر للأعضاء.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),
@@ -331,6 +346,7 @@ class _ReelComposerState extends State<_ReelComposer> {
           CheckboxListTile(value:consent,onChanged:busy?null:(v)=>setState(()=>consent=v??false),
             title:const Text('أملك الحق في مشاركة الصورة أو الفيديو وأي صوت مرفق، وأوافق على عرضه للأعضاء بعد مراجعة الإدارة.')),
           if (busy) LinearProgressIndicator(value:progress),
+          if (busy && progress != null) Text('${(progress! * 100).round()}%', textAlign:TextAlign.center),
           if (note.isNotEmpty) Text(note,style:const TextStyle(color:_gold),textAlign:TextAlign.center),
           FilledButton(onPressed:busy||data==null||!consent||(video&&!canVideo)?null:submit,child:const Text('إرسال للمراجعة')),
         ]))

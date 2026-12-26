@@ -1,0 +1,12 @@
+{
+  "name": "vip-reel-converter",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mediabunny": "1.66.8"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.56.1"
+  }
+}
