@@ -4,7 +4,7 @@ import { convertReelVideo } from './convert.mjs';
 // The input stays local; transfer a copy so the caller's Dart buffer survives.
 if (typeof document !== 'undefined') {
   const workerUrl = document.currentScript.src;
-  window.vipConvertReelVideo = (bytes, onProgress) => new Promise(resolve => {
+  window.vipConvertReelVideo = (bytes, onProgress, effect = 'none', strength = .7) => new Promise(resolve => {
     let worker, timer;
     const finish = result => {
       clearTimeout(timer);
@@ -20,7 +20,7 @@ if (typeof document !== 'undefined') {
       };
       worker.onerror = () => finish({error: 'تعذر تشغيل محوّل الفيديو في هذا المتصفح.'});
       const copy = new Uint8Array(bytes);
-      worker.postMessage(copy, [copy.buffer]);
+      worker.postMessage({bytes: copy, effect, strength}, [copy.buffer]);
     } catch (_) {
       finish({error: 'تعذر تشغيل محوّل الفيديو في هذا المتصفح.'});
     }
@@ -28,7 +28,8 @@ if (typeof document !== 'undefined') {
 } else {
   self.onmessage = async ({data}) => {
     try {
-      const bytes = await convertReelVideo(data, progress => self.postMessage({progress}));
+      const input = data instanceof Uint8Array ? {bytes:data} : data;
+      const bytes = await convertReelVideo(input.bytes, progress => self.postMessage({progress}), input.effect, input.strength);
       self.postMessage({bytes}, [bytes.buffer]);
     } catch (error) {
       // Keep detailed internal diagnostic messages out of the UI.

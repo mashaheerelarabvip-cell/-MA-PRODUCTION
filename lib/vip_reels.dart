@@ -220,11 +220,39 @@ class _ReelComposerState extends State<_ReelComposer> {
   bool video = false, busy = false, consent = false;
   String note = '';
   String? videoFileName;
+  Uint8List? originalVideo;
+  String selectedEffect = 'gold', appliedEffect = 'none';
+  double effectStrength = .7, appliedStrength = .7;
+  static const videoEffects = <String,String>{'gold':'✨ نجوم ذهبية','diamond':'💎 ألماس 3D','crown':'👑 تاج ملكي','neon':'💫 هالات نيون'};
   img.Image? photoSource;
   VipPhotoEdits photoEdits = const VipPhotoEdits();
   double? progress;
   @override void dispose() { caption.dispose(); super.dispose(); }
   bool get canVideo => _videoEnabled && widget.admin;
+  Future<void> applyVideoEffect() async {
+    final source = originalVideo;
+    if (source == null || busy || !canVideo || !kIsWeb || !video) return;
+    final effect = selectedEffect, strength = effectStrength;
+    setState(() { busy = true; progress = 0; note = 'VIP Video Effects • جارٍ تطبيق التأثير…'; consent = false; });
+    try {
+      final rendered = await prepareReelVideo(source, (p) {
+        if (mounted) setState(() => progress = p.clamp(0,1).toDouble());
+      }, effect:effect, strength:strength);
+      validateReelVideoBytes(rendered);
+      if (mounted) setState(() {
+        data = rendered; appliedEffect = effect; appliedStrength = strength;
+        note = 'تم حفظ التأثير داخل الفيديو مع الصوت. شاهد المعاينة.';
+      });
+    } catch (e) {
+      if (mounted) setState(() => note = '${_error(e)} • الفيديو السابق محفوظ، يمكنك العودة للأصل.');
+    } finally {
+      if (mounted) setState(() { busy = false; progress = null; });
+    }
+  }
+  void restoreVideo() {
+    if (busy || originalVideo == null) return;
+    setState(() { data = originalVideo; appliedEffect = 'none'; consent = false; note = 'تم استرجاع الفيديو الأصلي.'; });
+  }
   Future<void> editPhoto() async {
     final source = photoSource;
     if (source == null || busy || video) return;
@@ -257,7 +285,7 @@ class _ReelComposerState extends State<_ReelComposer> {
         return;
       }
       // Once a new file is chosen, never accidentally submit a previous attachment.
-      setState(() { data = null; video = false; consent = false; videoFileName = null; photoSource = null; photoEdits = const VipPhotoEdits(); note = 'جارٍ قراءة الملف…'; });
+      setState(() { data = null; video = false; consent = false; videoFileName = null; originalVideo = null; selectedEffect = 'gold'; appliedEffect = 'none'; effectStrength = .7; appliedStrength = .7; photoSource = null; photoEdits = const VipPhotoEdits(); note = 'جارٍ قراءة الملف…'; });
       final size = await file.length().timeout(const Duration(seconds: 30));
       if (isVideo) {
         if (kIsWeb) {
@@ -279,7 +307,7 @@ class _ReelComposerState extends State<_ReelComposer> {
         });
         validateReelVideoBytes(prepared);
         if (mounted) setState(() {
-          data = prepared; video = true; consent = false;
+          data = prepared; originalVideo = prepared; video = true; consent = false;
           videoFileName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '') + '.mp4';
           note = 'تم تجهيز الفيديو. شاهد المعاينة ثم وافق على الإرسال للمراجعة.';
         });
@@ -337,7 +365,7 @@ class _ReelComposerState extends State<_ReelComposer> {
       padding: const EdgeInsets.all(14), children: [
         _frame(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (data == null) const SizedBox(height: 160, child: Center(child: Icon(Icons.add_photo_alternate_outlined,size:64,color:_gold)))
-          else if (video) SizedBox(height: 260,child:_ReelVideo(key: ObjectKey(data),bytes:data!))
+          else if (video) SizedBox(height: 260,child:_ReelVideo(key: ObjectKey(data),bytes:data!,active:!busy))
           else SizedBox(height: 260,child:Image.memory(data!,fit:BoxFit.contain)),
           if (!video && data != null && photoSource != null)
             OutlinedButton.icon(onPressed:busy?null:editPhoto, icon:const Icon(Icons.auto_fix_high),
@@ -355,6 +383,33 @@ class _ReelComposerState extends State<_ReelComposer> {
             Text('تم اختيار: ${videoFileName ?? 'MP4'} • ${(data!.length / 1024).toStringAsFixed(0)} KB',
               textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_gold)),
             const Text('أكد ملكية الملف أدناه لإرساله للمراجعة.',textAlign:TextAlign.center),
+          ],
+          if (canVideo && kIsWeb && video && data != null && originalVideo != null) ...[
+            const SizedBox(height: 10),
+            const Text('VIP Video 3D Effects', textAlign:TextAlign.center,
+              style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
+            const SizedBox(height:6),
+            Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+              for(final effect in videoEffects.entries)
+                ChoiceChip(label:Text(effect.value),selected:selectedEffect==effect.key,
+                  onSelected:busy?null:(_) => setState(()=>selectedEffect=effect.key)),
+            ]),
+            Row(children:[
+              const Text('قوة التأثير'),
+              Expanded(child:Slider(value:effectStrength,min:.1,max:1,
+                onChanged:busy?null:(v)=>setState(()=>effectStrength=v))),
+              Text('${(effectStrength*100).round()}%'),
+            ]),
+            if (appliedEffect != 'none') Text('التأثير المحفوظ: ${videoEffects[appliedEffect]}',
+              textAlign:TextAlign.center,style:const TextStyle(color:_gold)),
+            Wrap(alignment:WrapAlignment.center,spacing:8,children:[
+              FilledButton.icon(onPressed:busy||(appliedEffect==selectedEffect && appliedStrength==effectStrength)?null:applyVideoEffect,
+                icon:const Icon(Icons.auto_awesome),label:const Text('تطبيق التأثير')),
+              OutlinedButton.icon(onPressed:busy||appliedEffect=='none'?null:restoreVideo,
+                icon:const Icon(Icons.restore),label:const Text('إزالة التأثير')),
+            ]),
+            const Text('مؤثرات متحركة داخل الفيديو حتى دقيقة • لا تتبع الوجه • تعتمد على دعم ترميز المتصفح.',
+              textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
           ],
           if (canVideo && kIsWeb) const Text('VIP Video Converter • تحويل تلقائي إلى MP4 على جهازك. اختر MOV أو MP4 حتى 50 MB؛ الناتج حتى 6 MB.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),

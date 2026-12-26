@@ -4,7 +4,7 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 @JS('vipConvertReelVideo')
-external JSPromise<_ConversionResult> _convert(JSUint8Array bytes, JSFunction onProgress);
+external JSPromise<_ConversionResult> _convert(JSUint8Array bytes, JSFunction onProgress, JSString effect, JSNumber strength);
 
 extension type _ConversionResult(JSObject _) implements JSObject {
   external JSUint8Array? get bytes;
@@ -15,7 +15,7 @@ Future<void>? _loading;
 
 Future<void> _load() async {
   final script = html.ScriptElement()
-    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v1.js').toString()
+    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v2.js').toString()
     ..async = true;
   final ready = Future.any<void>([
     script.onLoad.first.then<void>((_) {}),
@@ -32,7 +32,7 @@ Future<void> _load() async {
   }
 }
 
-Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProgress) async {
+Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProgress, {String effect = 'none', double strength = .7}) async {
   try {
     await (_loading ??= _load());
   } catch (_) {
@@ -41,7 +41,7 @@ Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProg
   }
   final result = await _convert(bytes.toJS, ((JSNumber p) {
     onProgress(p.toDartDouble);
-  }).toJS).toDart.timeout(const Duration(seconds: 130));
+  }).toJS, effect.toJS, strength.toJS).toDart.timeout(const Duration(seconds: 130));
   if (result.error != null) throw StateError(result.error!.toDart);
   final data = result.bytes;
   if (data == null) throw StateError('تعذر تجهيز ملف الفيديو.');
