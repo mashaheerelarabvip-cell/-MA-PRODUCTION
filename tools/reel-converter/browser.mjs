@@ -1,10 +1,11 @@
 import { convertReelVideo } from './convert.mjs';
+import { editReelTimeline } from './timeline.mjs';
 
 // The same bundled script is loaded on demand and run as a dedicated worker.
 // The input stays local; transfer a copy so the caller's Dart buffer survives.
 if (typeof document !== 'undefined') {
   const workerUrl = document.currentScript.src;
-  window.vipConvertReelVideo = (bytes, onProgress, effect = 'none', strength = .7) => new Promise(resolve => {
+  const run = (message, onProgress, timeout=120000) => new Promise(resolve => {
     let worker, timer;
     const finish = result => {
       clearTimeout(timer);
@@ -13,23 +14,29 @@ if (typeof document !== 'undefined') {
     };
     try {
       worker = new Worker(workerUrl);
-      timer = setTimeout(() => finish({error: 'انتهت مهلة التحويل. اختر مقطعاً أقصر وحاول مجدداً.'}), 120000);
+      timer = setTimeout(() => finish({error: 'انتهت مهلة التحويل. اختر مقطعاً أقصر وحاول مجدداً.'}), timeout);
       worker.onmessage = ({ data }) => {
         if (typeof data.progress === 'number') onProgress(data.progress);
         else if (data.bytes || data.error) finish(data);
       };
       worker.onerror = () => finish({error: 'تعذر تشغيل محوّل الفيديو في هذا المتصفح.'});
-      const copy = new Uint8Array(bytes);
-      worker.postMessage({bytes: copy, effect, strength}, [copy.buffer]);
+      const transfers=[];
+      for(const name of ['bytes','second','music']) if(message[name]) {message[name]=new Uint8Array(message[name]);transfers.push(message[name].buffer);}
+      worker.postMessage(message,transfers);
     } catch (_) {
       finish({error: 'تعذر تشغيل محوّل الفيديو في هذا المتصفح.'});
     }
   });
+  window.vipConvertReelVideo = (bytes,onProgress,effect='none',strength=.7) => run({bytes,effect,strength},onProgress);
+  window.vipEditReelTimeline = (bytes,second,onProgress,transition,seconds,sound,music,musicVolume) => run({action:'timeline',bytes,second,transition,seconds,sound,music,musicVolume},onProgress,180000);
 } else {
   self.onmessage = async ({data}) => {
     try {
       const input = data instanceof Uint8Array ? {bytes:data} : data;
-      const bytes = await convertReelVideo(input.bytes, progress => self.postMessage({progress}), input.effect, input.strength);
+      const report=progress=>self.postMessage({progress});
+      const bytes = input.action==='timeline'
+        ? await editReelTimeline(input.bytes,input.second,report,input.transition,input.seconds,input.sound,input.music,input.musicVolume)
+        : await convertReelVideo(input.bytes,report,input.effect,input.strength);
       self.postMessage({bytes}, [bytes.buffer]);
     } catch (error) {
       // Keep detailed internal diagnostic messages out of the UI.

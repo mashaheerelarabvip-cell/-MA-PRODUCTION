@@ -7,3 +7,9 @@ Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProg
   onProgress(1);
   return bytes;
 }
+
+Future<Uint8List> prepareReelTimeline(Uint8List first, Uint8List? second,
+    void Function(double) onProgress, {required String transition, required double seconds,
+    String sound = 'none', Uint8List? music, double musicVolume = .3}) async {
+  throw StateError('محرّر الانتقالات متاح على نسخة الويب المدعومة.');
+}

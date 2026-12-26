@@ -44,11 +44,11 @@ jobs:
           if ! command -v google-chrome; then
             tools/reel-converter/node_modules/.bin/playwright install --with-deps chrome
           fi
-          tools/reel-converter/node_modules/.bin/esbuild tools/reel-converter/browser.mjs --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=web/vip-reel-converter-v2.js
+          tools/reel-converter/node_modules/.bin/esbuild tools/reel-converter/browser.mjs --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=web/vip-reel-converter-v3.js
           mkdir -p "$RUNNER_TEMP/reel-test"
           ffmpeg -v error -f lavfi -i testsrc2=size=320x480:rate=12 -f lavfi -i anullsrc=channel_layout=mono:sample_rate=48000 -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$RUNNER_TEMP/reel-test/source.mov"
           ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i anullsrc=channel_layout=mono:sample_rate=48000 -t 8 -c:v libx264 -pix_fmt yuv420p -b:v 10M -minrate 10M -maxrate 10M -bufsize 20M -x264-params nal-hrd=cbr -c:a aac -movflags +faststart "$RUNNER_TEMP/reel-test/large.mov"
-          node tools/reel-converter/test.mjs "$RUNNER_TEMP/reel-test/source.mov" web/vip-reel-converter-v2.js "$RUNNER_TEMP/reel-test/large.mov"
+          node tools/reel-converter/test.mjs "$RUNNER_TEMP/reel-test/source.mov" web/vip-reel-converter-v3.js "$RUNNER_TEMP/reel-test/large.mov"
       - name: Build GitHub Pages Web App
         env:
           REPO_NAME: ${{ github.event.repository.name }}
@@ -59,8 +59,9 @@ jobs:
         run: |
           flutter build web --release --base-href "/${REPO_NAME}/" --dart-define="LIVE_TURN_ENDPOINT=$LIVE_TURN_ENDPOINT" --dart-define="VIP_REELS_VIDEO_ENABLED=$VIP_REELS_VIDEO_ENABLED" --dart-define="VIP_REELS_VIDEO_ENDPOINT=$VIP_REELS_VIDEO_ENDPOINT" --dart-define="VIP_REELS_VIDEO_PUBLIC_KEY=$VIP_REELS_VIDEO_PUBLIC_KEY"
           test -f build/web/index.html
-          cp web/vip-reel-converter-v2.js build/web/vip-reel-converter-v2.js
-          cp web/vip-reel-converter-v2.js build/web/vip-reel-converter-v1.js
+          cp web/vip-reel-converter-v3.js build/web/vip-reel-converter-v3.js
+          cp web/vip-reel-converter-v3.js build/web/vip-reel-converter-v2.js
+          cp web/vip-reel-converter-v3.js build/web/vip-reel-converter-v1.js
           printf '%s\n' 'Mediabunny 1.66.8 (MPL-2.0): https://github.com/Vanilagy/mediabunny ; source package: https://www.npmjs.com/package/mediabunny/v/1.66.8' > build/web/vip-reel-converter-notice.txt
           grep -F "<base href=\"/${REPO_NAME}/\">" build/web/index.html
           touch build/web/.nojekyll
