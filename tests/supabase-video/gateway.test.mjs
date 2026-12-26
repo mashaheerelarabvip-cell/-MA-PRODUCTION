@@ -22,7 +22,7 @@ function stub({actor={uid:'member1',member:true},post={owner:'member1',kind:'vid
     release:async(p,owner)=>{calls.push(['release',p,owner]);return true;}
   }};
 }
-const run=(request,fixture)=>handle(request,fixture.deps,[origin]);
+const run=(request,fixture)=>handle(request,fixture.deps,[origin],{adminOnly:false});
 
 test('accept MP4 signature; reject QuickTime, non-MP4 and oversized input',()=>{
   assert.equal(validMp4(mp4),true);
@@ -126,4 +126,23 @@ test('Firebase permission failures cannot be treated as missing sanction informa
     return new Response(null,{status:403});
   });
   await assert.rejects(access.authenticate(token));
+});
+
+test('deployed default pilot blocks all ordinary members before touching post or storage',async()=>{
+  const fixture=stub({actor:{uid:'member1',member:true},post:{owner:'member1',kind:'video',status:'uploading'}});
+  fixture.deps.getPost=async()=>{throw Error('post lookup must not run for an ordinary member');};
+  for (const method of ['PUT','GET','DELETE']) {
+    const response=await handle(req(method,method==='PUT'?mp4:undefined),fixture.deps,[origin]);
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).error,'admin_pilot_only');
+  }
+  assert.deepEqual(fixture.calls,[]);
+  const admin=stub({actor:{uid:'member1',member:true,admin:true},post:{owner:'member1',kind:'video',status:'uploading'}});
+  assert.equal((await handle(req('PUT',mp4),admin.deps,[origin],{adminOnly:true})).status,204);
+  const playback=stub({actor:{uid:'member1',member:true,admin:true},post:{owner:'member1',kind:'video',status:'pending'}});
+  assert.equal((await handle(req(),playback.deps,[origin])).status,200);
+  assert.equal((await handle(req('DELETE'),playback.deps,[origin])).status,204);
+  const muted=stub({actor:{uid:'member1',member:true,admin:true,muted:true},post:{owner:'member1',kind:'video',status:'uploading'}});
+  assert.equal((await handle(req('PUT',mp4),muted.deps,[origin])).status,403);
+  assert.deepEqual(muted.calls,[]);
 });

@@ -41,7 +41,7 @@ async function boundedBody(request) {
 // deps: authenticate(token), getPost(token,id), reserve(uid,id,bytes),
 //       authorizeDownload(uid,id,owner), upload(path,bytes), completeUpload(id,owner),
 //       download(path), beginDelete(id,owner), remove(path), release(id,owner). All errors fail closed.
-export async function handle(request, deps, allowedOrigins) {
+export async function handle(request, deps, allowedOrigins, {adminOnly=true}={}) {
   const origin=request.headers.get("Origin");
   const allowed=origin && allowedOrigins.includes(origin);
   const headers={"Cache-Control":"private, no-store","Vary":"Origin","X-Content-Type-Options":"nosniff",
@@ -58,6 +58,8 @@ export async function handle(request, deps, allowedOrigins) {
   try {
     const actor=await deps.authenticate(token);
     if(!actor || !UID.test(actor.uid) || actor.member!==true || actor.banned===true) return error(403,"membership_required");
+    // Commissioning: verified admitted administrators only, even for approved videos.
+    if(adminOnly && actor.admin!==true) return error(403,"admin_pilot_only");
     const post=await deps.getPost(token,id);
     if(!post || post.kind!=="video" || !UID.test(post.owner) || !VIDEO_STATES.has(post.status)) return error(404,"post_not_found");
     const owner=post.owner, mine=owner===actor.uid, admin=actor.admin===true;

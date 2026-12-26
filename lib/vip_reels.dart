@@ -170,7 +170,7 @@ class _ReelsFeedState extends State<_ReelsFeed> {
           if (widget.admin) chip('reports','البلاغات'),
         ])),
         IconButton.filled(onPressed: widget.muted ? null : () async {
-          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _ReelComposer(user: widget.user)));
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _ReelComposer(user: widget.user, admin: widget.admin)));
         }, icon: const Icon(Icons.add), tooltip: 'إضافة ريل'),
       ])),
       if (mode == 'review') const Padding(padding: EdgeInsets.all(6),
@@ -182,7 +182,7 @@ class _ReelsFeedState extends State<_ReelsFeed> {
           if (s.hasError) return const Center(child: Padding(padding: EdgeInsets.all(18),
             child: Text('لم يتم تفعيل قواعد VIP Reels في Firebase بعد، أو تعذّر الاتصال. لا يوجد نشر تجريبي وهمي.', textAlign: TextAlign.center)));
           if (!s.hasData || s.data!.metadata.isFromCache) return const Center(child: CircularProgressIndicator());
-          final docs = s.data!.docs.where((d) => d.data()['status'] != 'removed').toList();
+          final docs = s.data!.docs.where((d) => d.data()['status'] != 'removed' && (widget.admin || d.data()['kind'] != 'video')).toList();
           docs.sort((a,b) => ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
             .compareTo((a.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0));
           if (docs.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(20), child: _frame(Column(mainAxisSize: MainAxisSize.min,children: [
@@ -190,7 +190,7 @@ class _ReelsFeedState extends State<_ReelsFeed> {
             const SizedBox(height: 12),
             Text(mode == 'review' ? 'لا توجد منشورات بانتظار المراجعة' : mode == 'mine' ? 'لم تضف منشورات بعد' : 'لا توجد ريلز معتمدة بعد',textAlign: TextAlign.center),
             if (mode == 'feed' && !widget.muted) TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => _ReelComposer(user: widget.user))), icon: const Icon(Icons.add), label: const Text('أضف أول صورة أو ريل'))
+              builder: (_) => _ReelComposer(user: widget.user, admin: widget.admin))), icon: const Icon(Icons.add), label: const Text('أضف أول صورة أو ريل'))
           ]))));
           return PageView.builder(key: ValueKey(mode), scrollDirection: Axis.vertical,
             onPageChanged: (i) => setState(() => selected = i), itemCount: docs.length,
@@ -203,7 +203,8 @@ class _ReelsFeedState extends State<_ReelsFeed> {
 
 class _ReelComposer extends StatefulWidget {
   final User user;
-  const _ReelComposer({required this.user});
+  final bool admin;
+  const _ReelComposer({required this.user, required this.admin});
   @override State<_ReelComposer> createState() => _ReelComposerState();
 }
 
@@ -214,8 +215,9 @@ class _ReelComposerState extends State<_ReelComposer> {
   String note = '';
   double? progress;
   @override void dispose() { caption.dispose(); super.dispose(); }
+  bool get canVideo => _videoEnabled && widget.admin;
   Future<void> pick(bool isVideo) async {
-    if (busy) return;
+    if (busy || (isVideo && !canVideo)) return;
     setState(() { busy = true; note = ''; });
     try {
       final picker = ImagePicker();
@@ -248,7 +250,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   }
   Future<void> submit() async {
     final bytes = data;
-    if (busy || bytes == null || !consent || (video && !_videoEnabled)) return;
+    if (busy || bytes == null || !consent || (video && !canVideo)) return;
     if (FirebaseAuth.instance.currentUser?.uid != widget.user.uid) return;
     setState(() { busy = true; progress = null; note = ''; });
     final ref = _reels.doc();
@@ -285,11 +287,11 @@ class _ReelComposerState extends State<_ReelComposer> {
           const SizedBox(height: 12),
           Wrap(alignment:WrapAlignment.center,spacing:8,children:[
             FilledButton.icon(onPressed:busy?null:()=>pick(false),icon:const Icon(Icons.image_outlined),label:const Text('صورة')),
-            OutlinedButton.icon(onPressed:busy?null:()=>pick(true),icon:const Icon(Icons.video_library_outlined),label:const Text('فيديو MP4')),
+            if (widget.admin) OutlinedButton.icon(onPressed:busy||!canVideo?null:()=>pick(true),icon:const Icon(Icons.video_library_outlined),label:const Text('فيديو MP4')),
           ]),
-          if (_videoEnabled) const Text('MP4 مع الصوت • حتى 6 MB • يخضع لمراجعة الإدارة ولحدود الاستخدام المجانية.',
+          if (canVideo) const Text('تجربة خاصة للإدارة • MP4 مع الصوت حتى 6 MB • لا يظهر للأعضاء.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),
-          if (!_videoEnabled) const Text('الفيديو: معاينة محلية فقط • التخزين والنشر غير مفعّلين حالياً.',
+          if (!canVideo) const Text('الفيديو قيد التجربة الخاصة بالإدارة حالياً؛ يمكنك نشر الصور.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),
           const SizedBox(height:12),
           TextField(controller:caption,maxLength:300,maxLines:3,enabled:!busy,decoration:const InputDecoration(labelText:'وصف المنشور')),
@@ -297,7 +299,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             title:const Text('أملك الحق في مشاركة الصورة أو الفيديو وأي صوت مرفق، وأوافق على عرضه للأعضاء بعد مراجعة الإدارة.')),
           if (busy) LinearProgressIndicator(value:progress),
           if (note.isNotEmpty) Text(note,style:const TextStyle(color:_gold),textAlign:TextAlign.center),
-          FilledButton(onPressed:busy||data==null||!consent||(video&&!_videoEnabled)?null:submit,child:const Text('إرسال للمراجعة')),
+          FilledButton(onPressed:busy||data==null||!consent||(video&&!canVideo)?null:submit,child:const Text('إرسال للمراجعة')),
         ]))
       ])))))
   );
@@ -367,7 +369,7 @@ class _ReelCardState extends State<_ReelCard> {
   Future<void> loadMedia() async {
     if(!widget.active&&isVideo)return;
     try{
-      final bytes=isVideo ? (_videoEnabled ? await _videoRequest('GET',widget.doc.id) : null)
+      final bytes=isVideo ? (_videoEnabled && widget.admin ? await _videoRequest('GET',widget.doc.id) : null)
         : base64Decode(widget.doc.data()['photo'] as String);
       if(bytes==null || bytes.isEmpty)throw StateError('الملف غير متاح.');
       if(!isVideo && img.decodeImage(bytes)==null)throw StateError('الصورة غير صالحة.');
@@ -388,6 +390,7 @@ class _ReelCardState extends State<_ReelCard> {
     actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),
       FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تأكيد'))]))??false;
   Future<void> moderate(String value)async {
+    if (isVideo && value=='approved') return; // Keep real test videos pending throughout the admin-only pilot.
     if(!await confirm(value=='approved'?'اعتماد المنشور؟':value=='rejected'?'رفض المنشور؟':'حذف المنشور من العرض؟'))return;
     await run(()async {
       await widget.doc.reference.update({'status':value,'updatedAt':FieldValue.serverTimestamp(),
@@ -457,7 +460,8 @@ class _ReelCardState extends State<_ReelCard> {
         if(!mine)IconButton(tooltip:'إبلاغ',onPressed:busy?null:report,icon:const Icon(Icons.flag_outlined)),
       ]),
       if(widget.admin&&widget.reviewing) Wrap(alignment:WrapAlignment.spaceAround,children:[
-        FilledButton.icon(onPressed:busy||!mediaReady?null:()=>moderate('approved'),icon:const Icon(Icons.check),label:const Text('اعتماد')),
+        if (!isVideo) FilledButton.icon(onPressed:busy||!mediaReady?null:()=>moderate('approved'),icon:const Icon(Icons.check),label:const Text('اعتماد')),
+        if (isVideo) const Text('فيديو تجريبي خاص • لا يُنشر للأعضاء',style:TextStyle(color:_gold)),
         OutlinedButton.icon(onPressed:busy?null:()=>moderate('rejected'),icon:const Icon(Icons.close),label:const Text('رفض')),
       ]),
       const Center(child:Icon(Icons.keyboard_arrow_up,color:Colors.white54,size:20)),
