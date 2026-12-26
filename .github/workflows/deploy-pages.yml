@@ -36,7 +36,14 @@ jobs:
         run: flutter test test/reel_video_validation_test.dart
       - name: Build and test local video converter
         run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
           npm install --prefix tools/reel-converter --no-audit --no-fund
+          if ! command -v google-chrome; then
+            tools/reel-converter/node_modules/.bin/playwright install --with-deps chrome
+          fi
           tools/reel-converter/node_modules/.bin/esbuild tools/reel-converter/browser.mjs --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=web/vip-reel-converter-v1.js
           mkdir -p "$RUNNER_TEMP/reel-test"
           ffmpeg -v error -f lavfi -i testsrc2=size=320x480:rate=12 -f lavfi -i anullsrc=channel_layout=mono:sample_rate=48000 -t 2 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$RUNNER_TEMP/reel-test/source.mov"
