@@ -28,14 +28,14 @@ if (typeof document !== 'undefined') {
     }
   });
   window.vipConvertReelVideo = (bytes,onProgress,effect='none',strength=.7) => run({bytes,effect,strength},onProgress);
-  window.vipEditReelTimeline = (bytes,second,onProgress,transition,seconds,sound,music,musicVolume,autoCut=false) => run({action:'timeline',bytes,second,transition,seconds,sound,music,musicVolume,autoCut},onProgress,180000);
+  window.vipEditReelTimeline = (bytes,second,onProgress,transition,seconds,sound,music,musicVolume,autoCut=false,textStyle=null) => run({action:'timeline',bytes,second,transition,seconds,sound,music,musicVolume,autoCut,textStyle},onProgress,180000);
 } else {
   self.onmessage = async ({data}) => {
     try {
       const input = data instanceof Uint8Array ? {bytes:data} : data;
       const report=progress=>self.postMessage({progress});
       const bytes = input.action==='timeline'
-        ? await editReelTimeline(input.bytes,input.second,report,input.transition,input.seconds,input.sound,input.music,input.musicVolume,input.autoCut)
+        ? await editReelTimeline(input.bytes,input.second,report,input.transition,input.seconds,input.sound,input.music,input.musicVolume,input.autoCut,input.textStyle)
         : await convertReelVideo(input.bytes,report,input.effect,input.strength);
       self.postMessage({bytes}, [bytes.buffer]);
     } catch (error) {
