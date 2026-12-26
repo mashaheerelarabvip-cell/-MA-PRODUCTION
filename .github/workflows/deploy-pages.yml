@@ -33,7 +33,7 @@ jobs:
           flutter create --platforms=web --project-name arab_vip .
           flutter pub get
       - name: Verify MP4 file selection validation
-        run: flutter test test/reel_video_validation_test.dart
+        run: flutter test test/reel_video_validation_test.dart test/reel_photo_filters_test.dart
       - name: Build and test local video converter
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then

@@ -13,6 +13,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'reel_video_io.dart' if (dart.library.html) 'reel_video_web.dart';
 import 'reel_video_validation.dart';
+import 'reel_photo_filters.dart';
+import 'reel_photo_editor.dart';
 import 'reel_converter.dart' if (dart.library.html) 'reel_converter_web.dart';
 
 const _gold = Color(0xffe5c477);
@@ -218,9 +220,24 @@ class _ReelComposerState extends State<_ReelComposer> {
   bool video = false, busy = false, consent = false;
   String note = '';
   String? videoFileName;
+  img.Image? photoSource;
+  VipPhotoEdits photoEdits = const VipPhotoEdits();
   double? progress;
   @override void dispose() { caption.dispose(); super.dispose(); }
   bool get canVideo => _videoEnabled && widget.admin;
+  Future<void> editPhoto() async {
+    final source = photoSource;
+    if (source == null || busy || video) return;
+    setState(() { busy = true; note = ''; });
+    try {
+      final edited = await Navigator.of(context).push<VipPhotoEditResult>(MaterialPageRoute(
+        builder: (_) => VipPhotoEditor(source:source, initial:photoEdits)));
+      if (mounted && edited != null) setState(() {
+        data = edited.bytes; photoEdits = edited.edits; consent = false; note = '';
+      });
+    } catch (e) { if (mounted) setState(() => note = _error(e)); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
   Future<void> pick(bool isVideo, {bool fromGallery = false}) async {
     if (busy || (isVideo && !canVideo)) return;
     setState(() { busy = true; note = ''; progress = null; });
@@ -240,7 +257,7 @@ class _ReelComposerState extends State<_ReelComposer> {
         return;
       }
       // Once a new file is chosen, never accidentally submit a previous attachment.
-      setState(() { data = null; video = false; consent = false; videoFileName = null; note = 'جارٍ قراءة الملف…'; });
+      setState(() { data = null; video = false; consent = false; videoFileName = null; photoSource = null; photoEdits = const VipPhotoEdits(); note = 'جارٍ قراءة الملف…'; });
       final size = await file.length().timeout(const Duration(seconds: 30));
       if (isVideo) {
         if (kIsWeb) {
@@ -267,18 +284,19 @@ class _ReelComposerState extends State<_ReelComposer> {
           note = 'تم تجهيز الفيديو. شاهد المعاينة ثم وافق على الإرسال للمراجعة.';
         });
       } else {
-        final decoded = img.decodeImage(bytes);
-        if (decoded == null) throw StateError('اختر صورة صالحة.');
-        if (decoded.width * decoded.height > 16000000) throw StateError('أبعاد الصورة كبيرة جداً.');
-        final resized = img.copyResize(decoded, width: decoded.width > decoded.height ? 720 : null,
-          height: decoded.width > decoded.height ? null : 720);
-        // Re-encode a new image to avoid retaining photo metadata (including location).
-        final clean = img.Image(width: resized.width, height: resized.height);
-        img.compositeImage(clean, resized);
-        Uint8List jpg = Uint8List.fromList(img.encodeJpg(clean, quality: 72));
-        if (jpg.length > 155000) jpg = Uint8List.fromList(img.encodeJpg(img.copyResize(clean,width: 480), quality: 62));
-        if (base64Encode(jpg).length > 220000) throw StateError('الصورة كبيرة بعد الضغط. اختر صورة أصغر.');
-        if (mounted) setState(() { data = jpg; video = false; consent = false; note = ''; });
+        final source = prepareVipPhoto(bytes);
+        if (!mounted) return;
+        final edited = await Navigator.of(context).push<VipPhotoEditResult>(MaterialPageRoute(
+          builder: (_) => VipPhotoEditor(source:source)));
+        if (!mounted) return;
+        if (edited == null) {
+          setState(() => note = 'تم إلغاء اختيار الصورة.');
+        } else {
+          setState(() {
+            photoSource = source; photoEdits = edited.edits;
+            data = edited.bytes; video = false; consent = false; note = '';
+          });
+        }
       }
     } on TimeoutException {
       if (mounted) setState(() => note = 'انتهت مهلة قراءة أو تحويل الفيديو. اختر مقطعاً أقصر وحاول مجدداً.');
@@ -321,6 +339,9 @@ class _ReelComposerState extends State<_ReelComposer> {
           if (data == null) const SizedBox(height: 160, child: Center(child: Icon(Icons.add_photo_alternate_outlined,size:64,color:_gold)))
           else if (video) SizedBox(height: 260,child:_ReelVideo(key: ObjectKey(data),bytes:data!))
           else SizedBox(height: 260,child:Image.memory(data!,fit:BoxFit.contain)),
+          if (!video && data != null && photoSource != null)
+            OutlinedButton.icon(onPressed:busy?null:editPhoto, icon:const Icon(Icons.auto_fix_high),
+              label:const Text('تعديل الفلاتر')),
           const SizedBox(height: 12),
           Wrap(alignment:WrapAlignment.center,spacing:8,children:[
             FilledButton.icon(onPressed:busy?null:()=>pick(false),icon:const Icon(Icons.image_outlined),label:const Text('صورة')),
