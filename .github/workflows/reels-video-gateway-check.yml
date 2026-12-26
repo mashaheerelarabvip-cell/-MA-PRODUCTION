@@ -18,3 +18,25 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/supabase-video/gateway.test.mjs
+  database-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_only_test
+          POSTGRES_DB: vip_reels_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test quota and private storage rules on disposable PostgreSQL
+        env:
+          PGPASSWORD: local_only_test
+        run: psql -h 127.0.0.1 -U postgres -d vip_reels_test -v ON_ERROR_STOP=1 -f tests/supabase-video/database.test.sql

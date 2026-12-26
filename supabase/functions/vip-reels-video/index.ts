@@ -39,5 +39,5 @@ Deno.serve(async (request: Request) => {
       const {error}=await sb.storage.from(bucket).remove([path]);
       if(error) throw new Error("delete_failed");
     }
-  },allowed);
+  },allowed,{adminOnly:true});
 });
