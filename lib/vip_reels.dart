@@ -5,11 +5,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:file_selector/file_selector.dart' as files;
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'reel_video_io.dart' if (dart.library.html) 'reel_video_web.dart';
+import 'reel_video_validation.dart';
 
 const _gold = Color(0xffe5c477);
 const _ink = Color(0xff14090e);
@@ -19,7 +22,7 @@ const _follows = 'vipReelFollowsV1';
 const _videoOptIn = bool.fromEnvironment('VIP_REELS_VIDEO_ENABLED');
 const _videoEndpoint = String.fromEnvironment('VIP_REELS_VIDEO_ENDPOINT');
 const _videoPublicKey = String.fromEnvironment('VIP_REELS_VIDEO_PUBLIC_KEY');
-const _videoLimit = 6 * 1024 * 1024;
+const _videoLimit = maxReelVideoBytes;
 final _videoUri = Uri.tryParse(_videoEndpoint);
 final _videoEnabled = _videoOptIn && _videoUri != null && _videoUri!.scheme == 'https'
     && _videoUri!.host == 'musjzqdgsoiwvfixeekx.supabase.co' && _videoUri!.userInfo.isEmpty
@@ -213,24 +216,41 @@ class _ReelComposerState extends State<_ReelComposer> {
   Uint8List? data;
   bool video = false, busy = false, consent = false;
   String note = '';
+  String? videoFileName;
   double? progress;
   @override void dispose() { caption.dispose(); super.dispose(); }
   bool get canVideo => _videoEnabled && widget.admin;
-  Future<void> pick(bool isVideo) async {
+  Future<void> pick(bool isVideo, {bool fromGallery = false}) async {
     if (busy || (isVideo && !canVideo)) return;
     setState(() { busy = true; note = ''; });
     try {
       final picker = ImagePicker();
-      final file = isVideo ? await picker.pickVideo(source: ImageSource.gallery) :
-        await picker.pickImage(source: ImageSource.gallery, maxWidth: 900, maxHeight: 1200, imageQuality: 80);
-      if (file == null) return;
-      final size = await file.length();
-      if (size < 1 || size > (isVideo ? _videoLimit : 8*1024*1024)) throw StateError('الملف كبير جداً. اختر فيديو MP4 بحجم لا يتجاوز 6 MB أو صورة أصغر.');
-      final bytes = await file.readAsBytes();
+      // On iOS browsers the generic video gallery can return QuickTime/MOV.
+      // Give administrators a real MP4 file chooser as the default web path.
+      final file = isVideo
+        ? (kIsWeb && !fromGallery
+          ? await files.openFile(acceptedTypeGroups: const [
+              files.XTypeGroup(label: 'MP4', extensions: ['mp4'], mimeTypes: ['video/mp4']),
+            ])
+          : await picker.pickVideo(source: ImageSource.gallery))
+        : await picker.pickImage(source: ImageSource.gallery, maxWidth: 900, maxHeight: 1200, imageQuality: 80);
+      if (!mounted) return;
+      if (file == null) {
+        setState(() => note = 'لم يتم اختيار ملف.');
+        return;
+      }
+      // Once a new file is chosen, never accidentally submit a previous attachment.
+      setState(() { data = null; video = false; consent = false; videoFileName = null; note = 'جارٍ قراءة الملف…'; });
+      final size = await file.length().timeout(const Duration(seconds: 30));
       if (isVideo) {
-        if (bytes.length < 16 || String.fromCharCodes(bytes.sublist(4,8)) != 'ftyp' ||
-            String.fromCharCodes(bytes.sublist(8,12)) == 'qt  ') throw StateError('اختر فيديو MP4 صالحاً؛ ملفات MOV غير مدعومة.');
-        if (mounted) setState(() { data = bytes; video = true; consent = false; });
+        validateReelVideoSize(size);
+      } else if (size < 1 || size > 8*1024*1024) {
+        throw StateError('اختر صورة أصغر.');
+      }
+      final bytes = await file.readAsBytes().timeout(const Duration(seconds: 30));
+      if (isVideo) {
+        validateReelVideoBytes(bytes);
+        if (mounted) setState(() { data = bytes; video = true; consent = false; videoFileName = file.name; note = ''; });
       } else {
         final decoded = img.decodeImage(bytes);
         if (decoded == null) throw StateError('اختر صورة صالحة.');
@@ -243,8 +263,10 @@ class _ReelComposerState extends State<_ReelComposer> {
         Uint8List jpg = Uint8List.fromList(img.encodeJpg(clean, quality: 72));
         if (jpg.length > 155000) jpg = Uint8List.fromList(img.encodeJpg(img.copyResize(clean,width: 480), quality: 62));
         if (base64Encode(jpg).length > 220000) throw StateError('الصورة كبيرة بعد الضغط. اختر صورة أصغر.');
-        if (mounted) setState(() { data = jpg; video = false; consent = false; });
+        if (mounted) setState(() { data = jpg; video = false; consent = false; note = ''; });
       }
+    } on TimeoutException {
+      if (mounted) setState(() => note = 'تعذّرت قراءة الملف. اختر MP4 محفوظاً على الجهاز وحاول مجدداً.');
     } catch (e) { if (mounted) setState(() => note = _error(e)); }
     finally { if (mounted) setState(() => busy = false); }
   }
@@ -289,6 +311,17 @@ class _ReelComposerState extends State<_ReelComposer> {
             FilledButton.icon(onPressed:busy?null:()=>pick(false),icon:const Icon(Icons.image_outlined),label:const Text('صورة')),
             if (widget.admin) OutlinedButton.icon(onPressed:busy||!canVideo?null:()=>pick(true),icon:const Icon(Icons.video_library_outlined),label:const Text('فيديو MP4')),
           ]),
+          if (canVideo && kIsWeb) TextButton.icon(
+            onPressed:busy?null:()=>pick(true, fromGallery:true),
+            icon:const Icon(Icons.video_collection_outlined),label:const Text('اختيار من معرض الفيديو')),
+          if (video && data != null) ...[
+            const SizedBox(height:8),
+            Text('تم اختيار: ${videoFileName ?? 'MP4'} • ${(data!.length / 1024).toStringAsFixed(0)} KB',
+              textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_gold)),
+            const Text('أكد ملكية الملف أدناه لإرساله للمراجعة.',textAlign:TextAlign.center),
+          ],
+          if (canVideo && kIsWeb) const Text('اختر فيديو MP4 من الملفات. إذا كان الفيديو MOV، حوّله إلى MP4 أولاً.',
+            style:TextStyle(color:_gold),textAlign:TextAlign.center),
           if (canVideo) const Text('تجربة خاصة للإدارة • MP4 مع الصوت حتى 6 MB • لا يظهر للأعضاء.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),
           if (!canVideo) const Text('الفيديو قيد التجربة الخاصة بالإدارة حالياً؛ يمكنك نشر الصور.',
@@ -319,16 +352,19 @@ class _ReelVideoState extends State<_ReelVideo> {
     ReelVideoSource? next;
     try {
       next=await createReelVideoSource(widget.bytes);
-      await next.controller.initialize();
+      await next.controller.initialize().timeout(const Duration(seconds: 15));
       if (!mounted) { await next.close(); return; }
       setState(()=>source=next);
-    } catch (_) { await next?.close(); if(mounted)setState(()=>failed=true); }
+    } catch (_) {
+      if(mounted)setState(()=>failed=true);
+      try { await next?.close(); } catch (_) {}
+    }
   }
   @override void didUpdateWidget(covariant _ReelVideo old){super.didUpdateWidget(old);if(!widget.active)source?.controller.pause();}
   @override void dispose(){source?.close();super.dispose();}
   @override Widget build(BuildContext context){
     final p=source?.controller;
-    if(failed)return const Center(child:Text('لا يدعم الجهاز تشغيل هذا الفيديو.'));
+    if(failed)return const Center(child:Text('تعذرت معاينة هذا الفيديو. جرّب MP4 بترميز H.264.',textAlign:TextAlign.center));
     if(p==null)return const Center(child:CircularProgressIndicator());
     return Stack(alignment:Alignment.center,children:[
       Center(child:AspectRatio(aspectRatio:p.value.aspectRatio,child:VideoPlayer(p))),
