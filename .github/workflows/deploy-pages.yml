@@ -2,6 +2,8 @@ name: Deploy MA Production to GitHub Pages
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main, 'fix/live-*']
 
@@ -34,8 +36,11 @@ jobs:
         env:
           REPO_NAME: ${{ github.event.repository.name }}
           LIVE_TURN_ENDPOINT: ${{ vars.LIVE_TURN_ENDPOINT }}
+          VIP_REELS_VIDEO_ENABLED: ${{ github.event_name != 'pull_request' && vars.VIP_REELS_VIDEO_ENABLED || 'false' }}
+          VIP_REELS_VIDEO_ENDPOINT: ${{ vars.VIP_REELS_VIDEO_ENDPOINT || 'https://musjzqdgsoiwvfixeekx.supabase.co/functions/v1/vip-reels-video' }}
+          VIP_REELS_VIDEO_PUBLIC_KEY: ${{ vars.VIP_REELS_VIDEO_PUBLIC_KEY || 'sb_publishable_lWWSaJZTZVmHlpLmrFO5Fg_a10E5_L2' }}
         run: |
-          flutter build web --release --base-href "/${REPO_NAME}/" --dart-define="LIVE_TURN_ENDPOINT=$LIVE_TURN_ENDPOINT"
+          flutter build web --release --base-href "/${REPO_NAME}/" --dart-define="LIVE_TURN_ENDPOINT=$LIVE_TURN_ENDPOINT" --dart-define="VIP_REELS_VIDEO_ENABLED=$VIP_REELS_VIDEO_ENABLED" --dart-define="VIP_REELS_VIDEO_ENDPOINT=$VIP_REELS_VIDEO_ENDPOINT" --dart-define="VIP_REELS_VIDEO_PUBLIC_KEY=$VIP_REELS_VIDEO_PUBLIC_KEY"
           test -f build/web/index.html
           grep -F "<base href=\"/${REPO_NAME}/\">" build/web/index.html
           touch build/web/.nojekyll

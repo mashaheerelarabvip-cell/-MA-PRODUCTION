@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -15,14 +16,63 @@ const _ink = Color(0xff14090e);
 const _posts = 'vipReelsV1';
 const _reports = 'vipReelReportsV1';
 const _follows = 'vipReelFollowsV1';
-const _videoEnabled = bool.fromEnvironment('VIP_REELS_VIDEO_ENABLED');
-const _videoLimit = 15 * 1024 * 1024;
+const _videoOptIn = bool.fromEnvironment('VIP_REELS_VIDEO_ENABLED');
+const _videoEndpoint = String.fromEnvironment('VIP_REELS_VIDEO_ENDPOINT');
+const _videoPublicKey = String.fromEnvironment('VIP_REELS_VIDEO_PUBLIC_KEY');
+const _videoLimit = 6 * 1024 * 1024;
+final _videoUri = Uri.tryParse(_videoEndpoint);
+final _videoEnabled = _videoOptIn && _videoUri != null && _videoUri!.scheme == 'https'
+    && _videoUri!.host == 'musjzqdgsoiwvfixeekx.supabase.co' && _videoUri!.userInfo.isEmpty
+    && !_videoUri!.hasPort && !_videoUri!.hasQuery && !_videoUri!.hasFragment
+    && _videoUri!.path == '/functions/v1/vip-reels-video'
+    && _videoPublicKey.startsWith('sb_publishable_');
 final _db = FirebaseFirestore.instance;
 CollectionReference<Map<String,dynamic>> get _reels => _db.collection(_posts);
 DocumentReference<Map<String,dynamic>> _follow(String uid, String target) =>
     _db.collection(_follows).doc(uid).collection('members').doc(target);
-Reference _videoRef(String owner, String post) =>
-    FirebaseStorage.instance.ref('vipReelsV1/$owner/$post/video.mp4');
+// Only the dedicated private gateway receives Firebase ID tokens. No storage credentials or
+// download links are embedded in the app. The server rechecks Firestore membership each time.
+Future<Uint8List> _videoRequest(String method, String post, [Uint8List? data]) async {
+  if (!_videoEnabled || !RegExp(r'^[A-Za-z0-9]{20}$').hasMatch(post)) {
+    throw StateError('خدمة الفيديو غير مفعّلة.');
+  }
+  final user = FirebaseAuth.instance.currentUser;
+  final token = await user?.getIdToken();
+  if (token == null || token.isEmpty) throw StateError('سجّل الدخول مجدداً.');
+  final client = http.Client();
+  try {
+    final request = http.Request(method, _videoUri!.replace(queryParameters: {'post': post}))
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['apikey'] = _videoPublicKey;
+    if(data != null) {
+      request.headers['Content-Type'] = 'video/mp4';
+      request.bodyBytes = data;
+    }
+    final response = await client.send(request).timeout(const Duration(seconds: 75));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      await response.stream.take(1).drain<void>().timeout(const Duration(seconds: 10));
+      if (response.statusCode == 429) throw StateError('تم بلوغ حدّ الفيديو المجاني. حاول لاحقاً.');
+      if (response.statusCode == 413) throw StateError('اختر فيديو MP4 بحجم لا يتجاوز 6 MB.');
+      if (response.statusCode == 415) throw StateError('صيغة الفيديو غير مدعومة. اختر MP4.');
+      if (response.statusCode == 401 || response.statusCode == 403) throw StateError('الصلاحيات لا تسمح بهذه العملية.');
+      throw StateError('خدمة الفيديو غير متاحة حالياً.');
+    }
+    if (method != 'GET') {
+      await response.stream.drain<void>().timeout(const Duration(seconds: 10));
+      return Uint8List(0);
+    }
+    if (response.contentLength != null && response.contentLength! > _videoLimit) {
+      throw StateError('حجم الفيديو غير مدعوم.');
+    }
+    final out = BytesBuilder(copy: false);
+    await for (final chunk in response.stream.timeout(const Duration(seconds: 30))) {
+      if (out.length + chunk.length > _videoLimit) throw StateError('حجم الفيديو غير مدعوم.');
+      out.add(chunk);
+    }
+    return out.takeBytes();
+  } finally { client.close(); }
+}
 
 String _error(Object e) {
   if (e is FirebaseException) {
@@ -173,11 +223,11 @@ class _ReelComposerState extends State<_ReelComposer> {
         await picker.pickImage(source: ImageSource.gallery, maxWidth: 900, maxHeight: 1200, imageQuality: 80);
       if (file == null) return;
       final size = await file.length();
-      if (size < 1 || size > (isVideo ? _videoLimit : 8*1024*1024)) throw StateError('الملف كبير جداً. اختر فيديو MP4 أقل من 15 MB أو صورة أصغر.');
+      if (size < 1 || size > (isVideo ? _videoLimit : 8*1024*1024)) throw StateError('الملف كبير جداً. اختر فيديو MP4 بحجم لا يتجاوز 6 MB أو صورة أصغر.');
       final bytes = await file.readAsBytes();
       if (isVideo) {
-        if (!file.name.toLowerCase().endsWith('.mp4') || bytes.length < 12 ||
-            String.fromCharCodes(bytes.sublist(4,8)) != 'ftyp') throw StateError('اختر فيديو MP4 صالحاً فقط.');
+        if (bytes.length < 16 || String.fromCharCodes(bytes.sublist(4,8)) != 'ftyp' ||
+            String.fromCharCodes(bytes.sublist(8,12)) == 'qt  ') throw StateError('اختر فيديو MP4 صالحاً؛ ملفات MOV غير مدعومة.');
         if (mounted) setState(() { data = bytes; video = true; consent = false; });
       } else {
         final decoded = img.decodeImage(bytes);
@@ -200,7 +250,7 @@ class _ReelComposerState extends State<_ReelComposer> {
     final bytes = data;
     if (busy || bytes == null || !consent || (video && !_videoEnabled)) return;
     if (FirebaseAuth.instance.currentUser?.uid != widget.user.uid) return;
-    setState(() { busy = true; progress = video ? 0 : null; note = ''; });
+    setState(() { busy = true; progress = null; note = ''; });
     final ref = _reels.doc();
     bool created = false;
     try {
@@ -211,18 +261,14 @@ class _ReelComposerState extends State<_ReelComposer> {
       });
       created = true;
       if (video) {
-        final task = _videoRef(widget.user.uid,ref.id).putData(bytes, SettableMetadata(contentType:'video/mp4'));
-        final sub = task.snapshotEvents.listen((s) {
-          if (mounted && s.totalBytes > 0) setState(() => progress = s.bytesTransferred / s.totalBytes);
-        });
-        try { await task; } finally { await sub.cancel(); }
+        await _videoRequest('PUT',ref.id,bytes);
         await ref.update({'status':'pending','updatedAt':FieldValue.serverTimestamp()});
       }
       if (mounted) { final messenger=ScaffoldMessenger.of(context); Navigator.pop(context); messenger.showSnackBar(
         const SnackBar(content: Text('وصل المنشور للإدارة • بانتظار الموافقة.'))); }
     } catch (e) {
       if (video && created) {
-        try { await _videoRef(widget.user.uid,ref.id).delete(); } catch (_) {}
+        try { await _videoRequest('DELETE',ref.id); } catch (_) {}
         try { await ref.update({'status':'removed','photo':'','caption':'','updatedAt':FieldValue.serverTimestamp()}); } catch (_) {}
       }
       if (mounted) setState(() => note = _error(e));
@@ -241,6 +287,8 @@ class _ReelComposerState extends State<_ReelComposer> {
             FilledButton.icon(onPressed:busy?null:()=>pick(false),icon:const Icon(Icons.image_outlined),label:const Text('صورة')),
             OutlinedButton.icon(onPressed:busy?null:()=>pick(true),icon:const Icon(Icons.video_library_outlined),label:const Text('فيديو MP4')),
           ]),
+          if (_videoEnabled) const Text('MP4 مع الصوت • حتى 6 MB • يخضع لمراجعة الإدارة ولحدود الاستخدام المجانية.',
+            style:TextStyle(color:_gold),textAlign:TextAlign.center),
           if (!_videoEnabled) const Text('الفيديو: معاينة محلية فقط • التخزين والنشر غير مفعّلين حالياً.',
             style:TextStyle(color:_gold),textAlign:TextAlign.center),
           const SizedBox(height:12),
@@ -319,7 +367,7 @@ class _ReelCardState extends State<_ReelCard> {
   Future<void> loadMedia() async {
     if(!widget.active&&isVideo)return;
     try{
-      final bytes=isVideo ? (_videoEnabled ? await _videoRef(owner,widget.doc.id).getData(_videoLimit) : null)
+      final bytes=isVideo ? (_videoEnabled ? await _videoRequest('GET',widget.doc.id) : null)
         : base64Decode(widget.doc.data()['photo'] as String);
       if(bytes==null || bytes.isEmpty)throw StateError('الملف غير متاح.');
       if(!isVideo && img.decodeImage(bytes)==null)throw StateError('الصورة غير صالحة.');
@@ -344,7 +392,7 @@ class _ReelCardState extends State<_ReelCard> {
     await run(()async {
       await widget.doc.reference.update({'status':value,'updatedAt':FieldValue.serverTimestamp(),
         if(value=='removed') 'photo':'',if(value=='removed') 'caption':''});
-      if(value=='removed'&&isVideo&&_videoEnabled){try{await _videoRef(owner,widget.doc.id).delete();}catch(_){}}
+      if(value=='removed'&&isVideo&&_videoEnabled){try{await _videoRequest('DELETE',widget.doc.id);}catch(_){}}
     });
   }
   Future<void> edit()async{
@@ -484,7 +532,7 @@ class _ReportList extends StatelessWidget {
                 try{
                   final ref=_reels.doc(d.data()['postId'] as String);
                   final batch=_db.batch();batch.update(ref,{'status':'removed','caption':'','photo':'','updatedAt':FieldValue.serverTimestamp()});batch.delete(d.reference);await batch.commit();
-                  if(_videoEnabled&&post['kind']=='video'){try{await _videoRef(post['owner'] as String,ref.id).delete();}catch(_){}}
+                  if(_videoEnabled&&post['kind']=='video'){try{await _videoRequest('DELETE',ref.id);}catch(_){}}
                 }catch(e){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(_error(e))));}
               },child:const Text('إزالة المنشور')),
             ]);

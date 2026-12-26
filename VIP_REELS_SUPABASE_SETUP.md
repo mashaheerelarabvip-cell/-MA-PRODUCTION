@@ -32,3 +32,6 @@ This is a **disabled-by-default** pilot. Existing Firebase photos, member accoun
 
 ## GitHub commissioning
 The owner ran the baseline migration in SQL Editor and linked a dedicated Free project. Automatic migration application is disabled in config to avoid applying the baseline twice; verify the existing schema and migration history before enabling it. The backend-only deployment leaves the runtime video flag unset and the website unchanged. Frontend activation remains a separate reviewed release.
+
+## Commissioning status
+Supabase project `musjzqdgsoiwvfixeekx` was verified as Free; the private bucket and RPC grants were inspected, and `vip-reels-video` was deployed and its Firebase connection settings saved with the runtime flag **false**. This PR adds a disposable PostgreSQL CI test, not a live-database test. The main Pages build can use the project's public endpoint and **publishable** key defaults; no privileged credentials are included. Video remains disabled until both runtime and client flags are explicitly activated. Backup-origin video is disabled until its origin is separately verified. Real authenticated Firebase account matrix, live storage upload/download and iPhone/Android playback are still required before general release.
