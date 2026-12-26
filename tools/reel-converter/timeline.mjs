@@ -1,0 +1,199 @@
+// Local, bounded timeline rendering. All frames and audio stay in the browser.
+import { Input, BufferSource, Output, BufferTarget, Mp4OutputFormat, CanvasSink, CanvasSource,
+  AudioSampleSink, AudioSampleSource, AudioSample, Quality, MP4, QTFF, ALL_FORMATS, canEncodeAudio } from 'mediabunny';
+import { registerAacEncoder } from '@mediabunny/aac-encoder';
+import { MAX_INPUT, MAX_OUTPUT } from './convert.mjs';
+
+export const TRANSITIONS = ['none','fade','zoom','flash','spin','glitch','slide','blur'];
+export const SOUNDS = ['none','whoosh','pop','spark'];
+const FPS=24, RATE=48000, MAX_DURATION=60;
+const fail=message=>{throw new Error(message);};
+const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
+const ease=p=>p*p*(3-2*p);
+
+// These are original, non-musical notification/transition sound effects.
+function soundAt(name,t,length,index) {
+  if(name==='none'||t<0||t>=length)return 0;
+  const p=t/length, e=Math.sin(Math.PI*p)**2;
+  // Deterministic pseudorandom noise; no external audio assets.
+  const n=Math.sin(index*127.1+311.7)*43758.5453;
+  const noise=2*(n-Math.floor(n))-1;
+  if(name==='whoosh')return .20*e*(.7*noise+.3*Math.sin(2*Math.PI*(140*t+450*t*t)));
+  if(name==='pop')return .25*Math.sin(2*Math.PI*(230*t-125*t*t))*Math.exp(-12*t)*Math.min(1,t/.015);
+  return .16*e*Math.sin(2*Math.PI*(1150*t+480*t*t))*Math.exp(-2*p);
+}
+
+export function drawTransition(ctx,a,b,w,h,id,p) {
+  p=clamp(p); const q=ease(p);
+  ctx.save();
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+  const draw=(image,alpha=1,x=0,y=0,dw=w,dh=h)=>{
+    if(!image||alpha<=0)return;
+    ctx.globalAlpha=clamp(alpha);ctx.drawImage(image,x,y,dw,dh);ctx.globalAlpha=1;
+  };
+  if(id==='none'){draw(b||a);ctx.restore();return;}
+  if(id==='slide'){
+    draw(a,1,-q*w,0);draw(b,1,(1-q)*w,0);
+  } else if(id==='zoom'){
+    const z=1+.24*q,z2=1+.24*(1-q);
+    draw(a,1,(w-w*z)/2,(h-h*z)/2,w*z,h*z);
+    draw(b,q,(w-w*z2)/2,(h-h*z2)/2,w*z2,h*z2);
+  } else if(id==='spin'){
+    const img=q<.5?a:b,k=Math.max(.015,Math.abs(Math.cos(Math.PI*q)));
+    ctx.save();ctx.translate(w/2,h/2);ctx.rotate(Math.sin(Math.PI*q)*.14*(q<.5?1:-1));
+    draw(img,1,-w*k/2,-h/2,w*k,h);ctx.restore();
+  } else if(id==='glitch'){
+    draw(a);draw(b,q);
+    const shift=Math.sin(Math.PI*q)*w*.10;
+    for(let i=0;i<7;i++){
+      const y=Math.floor(i*h/7), sh=Math.ceil(h/7), image=(i%2===0&&q<.72)?a:b;
+      if(image){ctx.globalAlpha=.7*Math.sin(Math.PI*q);ctx.drawImage(image,0,y,w,Math.min(sh,h-y),i%2?shift:-shift,y,w,Math.min(sh,h-y));}
+    }
+    ctx.globalAlpha=1;
+  } else if(id==='blur'){
+    const blur=Math.sin(Math.PI*q)*Math.max(2,w*.025);
+    if('filter' in ctx){
+      ctx.filter='blur('+blur+'px)';draw(a);draw(b,q);ctx.filter='none';
+    } else {
+      // Portable soft-focus fallback if canvas filter isn't supported.
+      const dx=blur*.7;draw(a);draw(b,q);
+      draw(b,.15*Math.sin(Math.PI*q),dx,0);
+      draw(a,.15*Math.sin(Math.PI*q),-dx,0);
+    }
+  } else {
+    draw(a);draw(b,q);
+    if(id==='flash'){
+      ctx.fillStyle='rgba(255,255,255,'+(.65*Math.sin(Math.PI*q)**8)+')';ctx.fillRect(0,0,w,h);
+    }
+  }
+  ctx.restore();
+}
+
+async function describe(bytes,inputs) {
+  if(!(bytes instanceof Uint8Array)||bytes.length<1||bytes.length>MAX_INPUT)fail('اختر فيديو MOV أو MP4 لا يزيد عن 50 MB.');
+  const input=new Input({source:new BufferSource(bytes),formats:[MP4,QTFF]});inputs.push(input);
+  const video=await input.getPrimaryVideoTrack(),audio=await input.getPrimaryAudioTrack();
+  if(!video||!(await video.canDecode()))fail('تعذر قراءة أحد مقاطع الفيديو على هذا المتصفح.');
+  const start=Math.max(0,await video.getFirstTimestamp()),end=await video.computeDuration();
+  if(!Number.isFinite(end-start)||end<=start)fail('تعذر قراءة مدة الفيديو.');
+  const frames=Math.max(1,Math.round((end-start)*FPS));
+  return {video,audio,start,frames,duration:frames/FPS};
+}
+
+async function blendAudio(track,start,duration,offset,pcm,gain) {
+  if(!track)return;
+  if(!(await track.canDecode()))fail('تعذر قراءة الصوت الأصلي. جرّب ملفاً صوتياً مدعوماً.');
+  const sink=new AudioSampleSink(track);
+  const end=start+duration;
+  // Read from initial packet so that a sample spanning the clip start is not lost.
+  for await(const sample of sink.samples(undefined,end)){
+    try{
+      const count=sample.numberOfFrames,rate=sample.sampleRate,channels=sample.numberOfChannels;
+      const left=new Float32Array(count),right=channels>1?new Float32Array(count):left;
+      sample.copyTo(left,{planeIndex:0,format:'f32-planar'});
+      if(channels>1)sample.copyTo(right,{planeIndex:1,format:'f32-planar'});
+      const at=sample.timestamp-start,first=Math.max(0,Math.round(at*RATE));
+      const last=Math.min(Math.round(duration*RATE),Math.round((at+count/rate)*RATE));
+      const base=Math.round(offset*RATE);
+      for(let i=first;i<last;i++){
+        const pos=clamp((i/RATE-at)*rate,0,count-1),j=Math.floor(pos),k=Math.min(count-1,j+1),f=pos-j;
+        const dst=(base+i)*2;
+        if(dst<0||dst+1>=pcm.length)continue;
+        const g=gain(i/RATE);
+        pcm[dst]+=(left[j]*(1-f)+left[k]*f)*g;
+        pcm[dst+1]+=(right[j]*(1-f)+right[k]*f)*g;
+      }
+    }finally{sample.close();}
+  }
+}
+
+export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3) {
+  if(!TRANSITIONS.includes(transition)||!SOUNDS.includes(sound)||!Number.isFinite(seconds)||seconds<.3||seconds>1.5||!Number.isFinite(musicVolume)||musicVolume<0||musicVolume>1)fail('إعدادات الانتقال غير صالحة.');
+  if(typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined')fail('هذا المتصفح لا يدعم تحرير الانتقالات. يمكنك نشر الفيديو الأصلي.');
+  const inputs=[];
+  let output;
+  try {
+    const a=await describe(first,inputs),b=second?await describe(second,inputs):null;
+    const overlap=transition==='none'?0:Math.max(1,Math.min(Math.round(seconds*FPS),Math.floor(a.frames/2),b?Math.floor(b.frames/2):Infinity));
+    const startB=a.frames-overlap,totalFrames=b?startB+b.frames:a.frames,total=totalFrames/FPS;
+    if(total>MAX_DURATION)fail('الانتقالات تدعم مدة نهائية حتى دقيقة واحدة. اختر مقاطع أقصر.');
+    let additional=null;
+    if(music){
+      if(!(music instanceof Uint8Array)||music.length<1||music.length>20*1024*1024)fail('اختر ملفاً صوتياً حتى 20 MB.');
+      const input=new Input({source:new BufferSource(music),formats:ALL_FORMATS});inputs.push(input);
+      additional=await input.getPrimaryAudioTrack();
+      if(!additional)fail('لم يتم العثور على صوت صالح في الملف.');
+    }
+    const hasAudio=!!(a.audio||b?.audio||additional||sound!=='none');
+    if(hasAudio&&!(await canEncodeAudio('aac')))registerAacEncoder();
+    const vw=await a.video.getDisplayWidth(),vh=await a.video.getDisplayHeight(),scale=Math.min(1,720/Math.max(vw,vh));
+    const w=Math.max(2,2*Math.floor(vw*scale/2)),h=Math.max(2,2*Math.floor(vh*scale/2));
+    const bitrate=Math.min(2500000,Math.floor(MAX_OUTPUT*8*.68/total)-(hasAudio?128000:0));
+    if(bitrate<100000)fail('المدة طويلة بالنسبة لحد 6 MB. اختر مقاطع أقصر.');
+    const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext('2d',{alpha:false});
+    if(!ctx)fail('تعذر تشغيل محرّر الانتقالات في هذا المتصفح.');
+    const target=new BufferTarget();output=new Output({format:new Mp4OutputFormat(),target});
+    const v=new CanvasSource(canvas,{codec:'avc',quality:new Quality({bitrate,bitrateMode:'constant'})});
+    output.addVideoTrack(v,{frameRate:FPS});
+    const audio=hasAudio?new AudioSampleSource({codec:'aac',quality:new Quality({bitrate:96000})}):null;
+    if(audio)output.addAudioTrack(audio);
+    await output.start();progress(.05);
+    const iterator=c=>new CanvasSink(c.video,{width:w,height:h,fit:'contain',poolSize:2}).canvasesAtTimestamps(
+      Array.from({length:c.frames},(_,i)=>c.start+Math.min(i/FPS, Math.max(0,(c.frames-1)/FPS))));
+    const ai=iterator(a),bi=b?iterator(b):null;
+    // Every renderer invocation uses monotonically increasing decoder timestamps.
+    try {
+      for(let i=0;i<totalFrames;i++){
+        const aa=i<a.frames?(await ai.next()).value?.canvas:null;
+        const bb=bi&&i>=startB?(await bi.next()).value?.canvas:null;
+        if(i<a.frames&&!aa)fail('تعذر فك أحد إطارات الفيديو.');
+        if(b&&i>=startB&&!bb)fail('تعذر فك أحد إطارات الفيديو الثاني.');
+        if(b&&overlap>0&&i>=startB&&i<a.frames){
+          drawTransition(ctx,aa,bb,w,h,transition,(i-startB)/Math.max(1,overlap-1));
+        }else if(!b&&overlap>0&&i<overlap){
+          drawTransition(ctx,null,aa,w,h,transition,i/Math.max(1,overlap-1));
+        }else drawTransition(ctx,null,bb||aa,w,h,'none',1);
+        await v.add(i/FPS,1/FPS);
+        if(i%8===0)progress(.05+.65*i/totalFrames);
+      }
+    } finally {await ai.return();if(bi)await bi.return();}
+    v.close();progress(.70);
+    if(audio){
+      const pcm=new Float32Array(Math.round(total*RATE)*2),fade=overlap/FPS,offset=startB/FPS;
+      const originalGain=additional?1-musicVolume*.55:1;
+      await blendAudio(a.audio,a.start,a.duration,0,pcm,t=>originalGain*(b&&fade>0?clamp((a.duration-t)/fade):1));
+      if(b)await blendAudio(b.audio,b.start,b.duration,offset,pcm,t=>originalGain*(fade>0?clamp(t/fade):1));
+      if(additional){
+        const st=Math.max(0,await additional.getFirstTimestamp());
+        await blendAudio(additional,st,Math.min(total,Math.max(0,await additional.computeDuration()-st)),0,pcm,()=>musicVolume);
+      }
+      if(sound!=='none'){
+        const length=Math.max(.3,fade),at=b?offset:0;
+        const firstFrame=Math.round(at*RATE),count=Math.round(length*RATE);
+        for(let i=0;i<count&&2*(firstFrame+i)+1<pcm.length;i++){
+          const x=soundAt(sound,i/RATE,length,i),dst=2*(firstFrame+i);
+          pcm[dst]+=x;pcm[dst+1]+=x;
+        }
+      }
+      // Limit rather than wrapping clipped audio. Chunking ensures backpressure.
+      for(let i=0;i<pcm.length;i+=RATE*2){
+        const block=pcm.subarray(i,Math.min(i+RATE*2,pcm.length));
+        for(let k=0;k<block.length;k++)block[k]=clamp(block[k],-1,1);
+        const sample=new AudioSample({data:block,format:'f32',numberOfChannels:2,sampleRate:RATE,timestamp:i/(RATE*2)});
+        try{await audio.add(sample);}finally{sample.close();}
+        progress(.78+.18*i/pcm.length);
+      }
+      audio.close();
+    }
+    await output.finalize();
+    const bytes=new Uint8Array(target.buffer);
+    if(bytes.length<16||bytes.length>MAX_OUTPUT)fail('الناتج أكبر من 6 MB. اختر مقاطع أقصر.');
+    const check=new Input({source:new BufferSource(bytes),formats:[MP4]});inputs.push(check);
+    const cv=await check.getPrimaryVideoTrack(),ca=await check.getPrimaryAudioTrack();
+    if(!cv||await cv.getCodec()!=='avc'||(hasAudio&&(!ca||await ca.getCodec()!=='aac'))||Math.abs(await check.computeDuration()-total)>.35)fail('تعذر حفظ الفيديو والصوت بشكل صالح.');
+    progress(1);return bytes;
+  }catch(e){
+    if(output&&output.state!=='finalized'&&output.state!=='canceled'){try{await output.cancel();}catch(_){}}
+    throw e;
+  }finally{for(const input of inputs)input.dispose();}
+}

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "mediabunny": "1.66.8"
+    "mediabunny": "1.66.8",
+    "@mediabunny/aac-encoder": "1.66.8"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
