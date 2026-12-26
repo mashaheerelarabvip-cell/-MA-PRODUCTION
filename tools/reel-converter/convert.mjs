@@ -1,6 +1,8 @@
 // Local-only MOV/MP4 conversion. No media is sent over the network.
 import { Input, BufferSource, Output, BufferTarget, Mp4OutputFormat, Conversion, MP4, QTFF, Quality } from 'mediabunny';
 
+import { EFFECT_IDS, makeEffectProcessor } from './effects.mjs';
+
 export const MAX_INPUT = 50 * 1024 * 1024;
 export const MAX_OUTPUT = 6 * 1024 * 1024;
 const fail = message => { throw new Error(message); };
@@ -8,7 +10,11 @@ const isMp4 = bytes => bytes.length >= 16 &&
   String.fromCharCode(...bytes.subarray(4, 8)) === 'ftyp' &&
   String.fromCharCode(...bytes.subarray(8, 12)) !== 'qt  ';
 
-export async function convertReelVideo(bytes, progress = () => {}) {
+export async function convertReelVideo(bytes, progress = () => {}, effect = 'none', strength = .7) {
+  if (!EFFECT_IDS.includes(effect) || !Number.isFinite(strength) || strength < .1 || strength > 1) {
+    fail('تأثير الفيديو غير صالح.');
+  }
+  const hasEffect = effect !== 'none';
   if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_INPUT) {
     fail('اختر فيديو MOV أو MP4 لا يزيد عن 50 MB.');
   }
@@ -53,13 +59,17 @@ export async function convertReelVideo(bytes, progress = () => {}) {
     };
     progress(0.05);
     // Repackage compatible iPhone MOV losslessly, without needing WebCodecs.
-    if (bytes.length <= MAX_OUTPUT && sourceAvc && sourceAac) {
+    if (!hasEffect && bytes.length <= MAX_OUTPUT && sourceAvc && sourceAac) {
       const result = await attempt({ codec: 'avc' }, 0.05, 0.35);
       if (result.length <= MAX_OUTPUT) {
         await verify(result);
         progress(1);
         return result;
       }
+    }
+    if (hasEffect && duration > 60) fail('مؤثرات الفيديو تدعم مقطعاً حتى دقيقة واحدة. اختر مقطعاً أقصر.');
+    if (hasEffect && (typeof OffscreenCanvas === 'undefined' || typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined')) {
+      fail('هذا المتصفح لا يدعم مؤثرات الفيديو. يمكنك نشر الفيديو الأصلي أو استخدام متصفح يدعم معالجة H.264.');
     }
     if (duration > 120) fail('الضغط يدعم فيديوهات حتى دقيقتين. اختر مقطعاً أقصر.');
     const width = await video.getDisplayWidth();
@@ -75,6 +85,11 @@ export async function convertReelVideo(bytes, progress = () => {}) {
       const result = await attempt({
         codec: 'avc', forceTranscode: true, width: w, height: h, fit: 'contain',
         quality: new Quality({ bitrate: Math.min(bitrate, 4000000), bitrateMode: 'constant' }),
+        ...(hasEffect ? {
+          allowTransformationMetadata: false,
+          process: makeEffectProcessor(effect, strength, w, h),
+          processedWidth: w, processedHeight: h,
+        } : {}),
       }, 0.40 + index * 0.28, 0.28);
       if (result.length <= MAX_OUTPUT) {
         await verify(result);

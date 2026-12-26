@@ -62,6 +62,38 @@ try {
   await writeFile(fixture + '.browser.mp4', Uint8Array.from(result.data));
   assertMedia(fixture + '.browser.mp4');
   console.log('Chrome: actual worker conversion, preview, audio and duration: PASS');
+  // Check actual exported effects, not merely a UI overlay. Every output must
+  // remain within the existing 6 MiB cap and contain both H.264 and AAC.
+  const decodeFrame = path => execFileSync('ffmpeg',['-v','error','-ss','0.5','-i',path,'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:5*1024*1024});
+  const baseline = decodeFrame(resultPath);
+  for(const effect of ['gold','diamond','crown','neon']) {
+    const effected = await page.evaluate(async effect => {
+      const bytes = new Uint8Array(await (await fetch('/fixture.mov')).arrayBuffer());
+      let progress = 0;
+      const result = await window.vipConvertReelVideo(bytes,p=>{progress=p;},effect,.85);
+      if(result.error) return result;
+      return {length:result.bytes.length,progress,data:Array.from(result.bytes)};
+    }, effect);
+    assert(!effected.error, effect+': '+effected.error);
+    assert(effected.length > 0 && effected.length <= MAX_OUTPUT);
+    assert.equal(effected.progress,1);
+    const path=fixture+'.effect-'+effect+'.mp4';
+    await writeFile(path,Uint8Array.from(effected.data));
+    assertMedia(path);
+    const frame=decodeFrame(path);
+    assert.equal(frame.length,baseline.length);
+    let changed=0;
+    for(let i=0;i<frame.length;i+=3) {
+      if(Math.abs(frame[i]-baseline[i])+Math.abs(frame[i+1]-baseline[i+1])+Math.abs(frame[i+2]-baseline[i+2])>125)changed++;
+    }
+    assert(changed > frame.length/3*.001, effect+' did not materially change pixels');
+    console.log('Chrome: '+effect+' 3D effect encoded with AAC and within 6 MiB: PASS');
+  }
+  const invalid = await page.evaluate(async()=>{
+    const bytes=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
+    return await window.vipConvertReelVideo(bytes,()=>{},'invalid-effect',.8);
+  });
+  assert(invalid.error && !invalid.bytes);
   const compressed = await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch('/large.mov')).arrayBuffer());
     const result = await window.vipConvertReelVideo(bytes, () => {});
