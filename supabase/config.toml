@@ -1,0 +1,11 @@
+# Disabled migration automation: the owner ran the baseline SQL in SQL Editor.
+# Keep the migration in source control; confirm history before enabling automatic migrations.
+project_id = "ma-production-vip"
+
+[db.migrations]
+enabled = false
+
+# The function validates Firebase ID tokens and membership on every request.
+# Do not expose any other function without platform JWT verification.
+[functions.vip-reels-video]
+verify_jwt = false
