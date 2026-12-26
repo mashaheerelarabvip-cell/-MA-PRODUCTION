@@ -1,6 +1,7 @@
 // Local, bounded timeline rendering. All frames and audio stay in the browser.
 import { Input, BufferSource, Output, BufferTarget, Mp4OutputFormat, CanvasSink, CanvasSource,
-  AudioSampleSink, AudioSampleSource, AudioSample, Quality, MP4, QTFF, ALL_FORMATS } from 'mediabunny';
+  AudioSampleSink, AudioSampleSource, AudioSample, Quality, MP4, QTFF, ALL_FORMATS, canEncodeAudio } from 'mediabunny';
+import { registerAacEncoder } from '@mediabunny/aac-encoder';
 import { MAX_INPUT, MAX_OUTPUT } from './convert.mjs';
 
 export const TRANSITIONS = ['none','fade','zoom','flash','spin','glitch','slide','blur'];
@@ -116,7 +117,6 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
     const overlap=transition==='none'?0:Math.max(1,Math.min(Math.round(seconds*FPS),Math.floor(a.frames/2),b?Math.floor(b.frames/2):Infinity));
     const startB=a.frames-overlap,totalFrames=b?startB+b.frames:a.frames,total=totalFrames/FPS;
     if(total>MAX_DURATION)fail('الانتقالات تدعم مدة نهائية حتى دقيقة واحدة. اختر مقاطع أقصر.');
-    if((b?.audio||music||sound!=='none'||a.audio)&&typeof AudioEncoder==='undefined')fail('هذا المتصفح لا يدعم ترميز الصوت. جرّب متصفحاً آخر.');
     let additional=null;
     if(music){
       if(!(music instanceof Uint8Array)||music.length<1||music.length>20*1024*1024)fail('اختر ملفاً صوتياً حتى 20 MB.');
@@ -125,6 +125,7 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
       if(!additional)fail('لم يتم العثور على صوت صالح في الملف.');
     }
     const hasAudio=!!(a.audio||b?.audio||additional||sound!=='none');
+    if(hasAudio&&!(await canEncodeAudio('aac')))registerAacEncoder();
     const vw=await a.video.getDisplayWidth(),vh=await a.video.getDisplayHeight(),scale=Math.min(1,720/Math.max(vw,vh));
     const w=Math.max(2,2*Math.floor(vw*scale/2)),h=Math.max(2,2*Math.floor(vh*scale/2));
     const bitrate=Math.min(2500000,Math.floor(MAX_OUTPUT*8*.68/total)-(hasAudio?128000:0));

@@ -41,6 +41,7 @@ if (typeof document !== 'undefined') {
     } catch (error) {
       // Keep detailed internal diagnostic messages out of the UI.
       const message = error instanceof Error ? error.message : '';
+      console.error('VIP video converter:',message);
       self.postMessage({error: /[\u0600-\u06ff]/.test(message) ? message : 'تعذر تحويل الفيديو. تأكد أنه MOV أو MP4 صالح، وجرّب مقطعاً أقصر أو متصفحاً أحدث.'});
     }
   };

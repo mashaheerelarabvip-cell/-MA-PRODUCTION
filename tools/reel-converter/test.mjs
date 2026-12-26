@@ -50,6 +50,8 @@ let browser;
 try {
   browser = await chromium.launch({channel:'chrome',args:['--no-sandbox']});
   const page = await browser.newPage();
+  page.on('console', msg=>{if(msg.type()==='error')console.log('Browser diagnostic:',msg.text());});
+  page.on('pageerror',error=>console.log('Browser error:',error.message));
   await page.goto('http://127.0.0.1:' + server.address().port);
   const result = await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch('/fixture.mov')).arrayBuffer());

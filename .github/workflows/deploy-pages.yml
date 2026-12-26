@@ -62,7 +62,7 @@ jobs:
           cp web/vip-reel-converter-v3.js build/web/vip-reel-converter-v3.js
           cp web/vip-reel-converter-v3.js build/web/vip-reel-converter-v2.js
           cp web/vip-reel-converter-v3.js build/web/vip-reel-converter-v1.js
-          printf '%s\n' 'Mediabunny 1.66.8 (MPL-2.0): https://github.com/Vanilagy/mediabunny ; source package: https://www.npmjs.com/package/mediabunny/v/1.66.8' > build/web/vip-reel-converter-notice.txt
+          printf '%s\n' 'Mediabunny 1.66.8 (MPL-2.0): https://github.com/Vanilagy/mediabunny ; source package: https://www.npmjs.com/package/mediabunny/v/1.66.8 ; AAC encoder extension: https://www.npmjs.com/package/@mediabunny/aac-encoder/v/1.66.8' > build/web/vip-reel-converter-notice.txt
           grep -F "<base href=\"/${REPO_NAME}/\">" build/web/index.html
           touch build/web/.nojekyll
       - name: Upload GitHub Pages artifact
