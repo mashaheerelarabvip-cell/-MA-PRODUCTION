@@ -35,6 +35,8 @@ const secondPath=fixture+'.second.mov',tonePath=fixture+'.sound.wav';
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=blue:s=240x320:r=15','-f','lavfi','-i','sine=frequency=660:sample_rate=44100','-t','2','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',secondPath]);
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=44100','-t','2','-c:a','pcm_s16le',tonePath]);
 const second=await readFile(secondPath),tone=await readFile(tonePath);
+const libraryIds=['dabke','oriental','electro','lofi'];
+const libraryMusic=Object.fromEntries(await Promise.all(libraryIds.map(async id=>[id,await readFile('assets/vip_music/'+id+'.mp3')])));
 const large = await readFile(largeFixture);
 assert(large.length > MAX_OUTPUT);
 const server = createServer((req,res) => {
@@ -42,6 +44,7 @@ const server = createServer((req,res) => {
   else if (req.url === '/fixture.mov') { res.end(mov); }
   else if (req.url === '/second.mov') { res.end(second); }
   else if (req.url === '/tone.wav') { res.end(tone); }
+  else if (req.url.startsWith('/music/')&&libraryIds.includes(req.url.slice(7))) { res.end(libraryMusic[req.url.slice(7)]); }
   else if (req.url === '/large.mov') { res.end(large); }
   else { res.setHeader('Content-Type','text/html'); res.end('<!doctype html><script src="/converter.js"></script>'); }
 });
@@ -153,6 +156,35 @@ try {
     const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
     return await window.vipEditReelTimeline(first,null,()=>{},'invalid',.6,'none',null,.3);
   });assert(invalidTimeline.error&&!invalidTimeline.bytes);
+  for(const id of libraryIds){
+    const result=await page.evaluate(async(id)=>{
+      const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
+      const sound=new Uint8Array(await(await fetch('/music/'+id)).arrayBuffer());
+      const out=await window.vipEditReelTimeline(first,null,()=>{},'none',.6,'none',sound,1);
+      return out.error?out:{data:Array.from(out.bytes)};
+    },id);
+    assert(!result.error,id+': '+result.error);assert(result.data.length<=MAX_OUTPUT);
+    const file=fixture+'.library-'+id+'.mp4';await writeFile(file,Uint8Array.from(result.data));
+    assertMedia(file);assert(audioPeak(file,0,1.9)>100,id+': Library music missing');
+    console.log('Chrome: original '+id+' music decoded and mixed with MP4: PASS');
+  }
+  const auto=await page.evaluate(async()=>{
+    const first=new Uint8Array(await(await fetch('/large.mov')).arrayBuffer());
+    const second=new Uint8Array(await(await fetch('/second.mov')).arrayBuffer());
+    const sound=new Uint8Array(await(await fetch('/music/dabke')).arrayBuffer());
+    let progress=0;
+    const out=await window.vipEditReelTimeline(first,second,p=>progress=p,'fade',.6,'none',sound,.7,true);
+    return out.error?out:{data:Array.from(out.bytes),progress};
+  });
+  assert(!auto.error,auto.error);assert.equal(auto.progress,1);
+  assert(auto.data.length<=MAX_OUTPUT);
+  const autoPath=fixture+'.autocut.mp4';await writeFile(autoPath,Uint8Array.from(auto.data));
+  const autoProbe=probe(autoPath);assert(Math.abs(Number(autoProbe.format.duration)-8)<.2);
+  assert(autoProbe.streams.some(s=>s.codec_name==='h264')&&autoProbe.streams.some(s=>s.codec_name==='aac'));
+  const autoLast=execFileSync('ffmpeg',['-v','error','-ss','7.6','-i',autoPath,'-frames:v','1','-vf','crop=2:2','-f','rawvideo','-pix_fmt','rgb24','-']);
+  assert(autoLast.length>=3&&autoLast[2]>autoLast[0]+80&&autoLast[2]>autoLast[1]+80,'AutoCut last video missing');
+  assert(audioPeak(autoPath,1,1)>100,'AutoCut music missing');
+  console.log('Chrome: AutoCut trimmed two videos to eight seconds and mixed original MP3: PASS');
   const compressed = await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch('/large.mov')).arrayBuffer());
     const result = await window.vipConvertReelVideo(bytes, () => {});
