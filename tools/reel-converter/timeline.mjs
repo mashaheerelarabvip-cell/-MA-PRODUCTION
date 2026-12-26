@@ -107,7 +107,31 @@ async function blendAudio(track,start,duration,offset,pcm,gain) {
   }
 }
 
-export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3) {
+
+// A short onset-energy analysis of the actual chosen music, rather than a
+// guessed BPM. Pick a local percussive peak close to the center of the cut.
+export function estimateCutBeat(pcm,min,max,preferred) {
+  const hop=Math.round(RATE*.02),n=Math.floor(pcm.length/(2*hop));
+  const energy=[];
+  for(let j=0;j<n;j++){
+    let e=0;for(let i=j*hop;i<(j+1)*hop;i++){const l=pcm[2*i],r=pcm[2*i+1];e+=(l*l+r*r)/2;}
+    energy.push(Math.sqrt(e/hop));
+  }
+  const onset=energy.map((e,j)=>Math.max(0,e-(energy[Math.max(0,j-1)]*.65+energy[Math.max(0,j-4)]*.35)));
+  const lo=Math.max(1,Math.ceil(min*RATE/hop)),hi=Math.min(n-2,Math.floor(max*RATE/hop));
+  if(lo>hi)return clamp(preferred,min,max);
+  const peak=Math.max(0,...onset.slice(lo,hi+1));
+  if(peak<.001)return clamp(preferred,min,max);
+  let best=-Infinity,at=preferred;
+  for(let j=lo;j<=hi;j++){
+    if(onset[j]<peak*.2||onset[j]<onset[j-1]||onset[j]<onset[j+1])continue;
+    const time=j*hop/RATE,score=onset[j]/peak-.40*Math.abs(time-preferred)/Math.max(.2,max-min);
+    if(score>best){best=score;at=time;}
+  }
+  return clamp(at,min,max);
+}
+
+export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false) {
   if(!TRANSITIONS.includes(transition)||!SOUNDS.includes(sound)||!Number.isFinite(seconds)||seconds<.3||seconds>1.5||!Number.isFinite(musicVolume)||musicVolume<0||musicVolume>1)fail('إعدادات الانتقال غير صالحة.');
   if(typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined')fail('هذا المتصفح لا يدعم تحرير الانتقالات. يمكنك نشر الفيديو الأصلي.');
   const inputs=[];
@@ -115,8 +139,7 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
   try {
     const a=await describe(first,inputs),b=second?await describe(second,inputs):null;
     const overlap=transition==='none'?0:Math.max(1,Math.min(Math.round(seconds*FPS),Math.floor(a.frames/2),b?Math.floor(b.frames/2):Infinity));
-    const startB=a.frames-overlap,totalFrames=b?startB+b.frames:a.frames,total=totalFrames/FPS;
-    if(total>MAX_DURATION)fail('الانتقالات تدعم مدة نهائية حتى دقيقة واحدة. اختر مقاطع أقصر.');
+    let startB=a.frames-overlap,totalFrames=b?startB+b.frames:a.frames,total=totalFrames/FPS;
     let additional=null;
     if(music){
       if(!(music instanceof Uint8Array)||music.length<1||music.length>20*1024*1024)fail('اختر ملفاً صوتياً حتى 20 MB.');
@@ -124,6 +147,25 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
       additional=await input.getPrimaryAudioTrack();
       if(!additional)fail('لم يتم العثور على صوت صالح في الملف.');
     }
+    if(autoCut){
+      if(!b||!additional)fail('AutoCut يحتاج مقطعين وملف موسيقى.');
+      const mStart=Math.max(0,await additional.getFirstTimestamp());
+      const mDuration=Math.min(8,Math.max(0,await additional.computeDuration()-mStart));
+      totalFrames=Math.min(Math.floor(mDuration*FPS),a.frames+b.frames-overlap);
+      if(totalFrames<FPS*2)fail('اختر موسيقى ومقاطع تكفي لمونتاج مدته ثانيتان على الأقل.');
+      const minA=Math.max(overlap+1,totalFrames-b.frames+overlap);
+      const maxA=Math.min(a.frames,totalFrames-1);
+      if(minA>maxA)fail('المقاطع قصيرة جداً للانتقال المحدد.');
+      const pcm=new Float32Array(Math.round(mDuration*RATE)*2);
+      await blendAudio(additional,mStart,mDuration,0,pcm,()=>1);
+      const half=Math.floor(overlap/2);
+      const beat=estimateCutBeat(pcm,(minA-half)/FPS,(maxA-half)/FPS,totalFrames/(2*FPS));
+      a.frames=clamp(Math.round(beat*FPS)+half,minA,maxA);
+      startB=a.frames-overlap;
+      b.frames=totalFrames-startB;
+      a.duration=a.frames/FPS;b.duration=b.frames/FPS;total=totalFrames/FPS;
+    }
+    if(total>MAX_DURATION)fail('الانتقالات تدعم مدة نهائية حتى دقيقة واحدة. اختر مقاطع أقصر.');
     const hasAudio=!!(a.audio||b?.audio||additional||sound!=='none');
     if(hasAudio&&!(await canEncodeAudio('aac')))registerAacEncoder();
     const vw=await a.video.getDisplayWidth(),vh=await a.video.getDisplayHeight(),scale=Math.min(1,720/Math.max(vw,vh));

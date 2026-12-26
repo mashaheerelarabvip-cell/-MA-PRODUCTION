@@ -35,6 +35,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/vip_music/
 
 flutter_launcher_icons:
   android: true

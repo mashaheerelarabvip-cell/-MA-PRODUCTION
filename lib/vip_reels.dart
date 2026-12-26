@@ -7,6 +7,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:file_selector/file_selector.dart' as files;
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
@@ -224,6 +226,49 @@ class _ReelComposerState extends State<_ReelComposer> {
   String selectedEffect = 'gold', appliedEffect = 'none';
   double effectStrength = .7, appliedStrength = .7;
   static const videoEffects = <String,String>{'gold':'✨ نجوم ذهبية','diamond':'💎 ألماس 3D','crown':'👑 تاج ملكي','neon':'💫 هالات نيون'};
+  static const musicCatalog = <String,String>{
+    'dabke':'VIP Dabke • دبكة','oriental':'Royal Oud • شرقي',
+    'electro':'Neon Pulse • بوب إلكتروني','lofi':'Midnight Lounge • Lo-fi',
+  };
+  AudioPlayer? musicPreview;
+  StreamSubscription<void>? musicFinished;
+  String? previewTrack;
+  Future<void> stopMusicPreview() async {
+    try { await musicPreview?.stop(); } catch (_) {}
+    if (mounted && previewTrack != null) setState(() => previewTrack = null);
+  }
+  Future<void> previewMusic(String id) async {
+    if (busy || !musicCatalog.containsKey(id)) return;
+    if (previewTrack == id) { await stopMusicPreview(); return; }
+    setState(() { busy = true; previewTrack = id; note = ''; });
+    try {
+      if (musicPreview == null) {
+        musicPreview = AudioPlayer();
+        musicFinished = musicPreview!.onPlayerComplete.listen((_) {
+          if (mounted) setState(() => previewTrack = null);
+        });
+      }
+      await musicPreview!.stop();
+      final bytes = await rootBundle.load('assets/vip_music/$id.mp3');
+      if (!mounted) return;
+      await musicPreview!.play(BytesSource(bytes.buffer.asUint8List(bytes.offsetInBytes,bytes.lengthInBytes),mimeType:'audio/mpeg'));
+    } catch(e) {
+      if(mounted)setState(() { previewTrack=null; note='تعذرت معاينة الصوت. جرّب مجدداً.'; });
+    } finally { if(mounted)setState(() => busy=false); }
+  }
+  Future<void> chooseMusic(String id) async {
+    if (busy || !musicCatalog.containsKey(id)) return;
+    setState(() { busy=true; note=''; });
+    try {
+      await stopMusicPreview();
+      final bytes = await rootBundle.load('assets/vip_music/$id.mp3');
+      if (mounted) changeTimeline(() {
+        audioFile = bytes.buffer.asUint8List(bytes.offsetInBytes,bytes.lengthInBytes);
+        audioName = musicCatalog[id]!;
+      });
+    } catch(e) { if(mounted)setState(()=>note='تعذر تحميل الموسيقى. حدّث التطبيق وحاول مجدداً.'); }
+    finally { if(mounted)setState(()=>busy=false); }
+  }
   Uint8List? timelineBase, secondClip, audioFile;
   String? secondName, audioName;
   String transition = 'fade', transitionSound = 'none';
@@ -241,6 +286,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   }
   void restoreTimeline() {
     if (busy) return;
+    unawaited(stopMusicPreview());
     setState(() {
       if (timelineBase != null) data = timelineBase;
       resetTimelineFields(); consent = false; note = 'تم إلغاء تعديل الانتقالات والصوت.';
@@ -250,6 +296,7 @@ class _ReelComposerState extends State<_ReelComposer> {
     if (busy || !canVideo || !kIsWeb || !video || data == null) return;
     setState(() { busy = true; progress = null; note = ''; });
     try {
+      await stopMusicPreview();
       final chosen = await files.openFile(acceptedTypeGroups: audio ? const [
         files.XTypeGroup(label:'Audio', extensions:['mp3','m4a','wav','aac','ogg','flac'], mimeTypes:['audio/mpeg','audio/mp4','audio/wav','audio/aac','audio/ogg','audio/flac']),
       ] : const [
@@ -272,18 +319,19 @@ class _ReelComposerState extends State<_ReelComposer> {
     } catch(e) { if (mounted) setState(() => note = _error(e)); }
     finally { if (mounted) setState(() { busy = false; progress = null; }); }
   }
-  Future<void> applyTimeline() async {
+  Future<void> applyTimeline({bool autoCut = false}) async {
     final source = timelineBase ?? data;
-    if (busy || source == null || !canVideo || !kIsWeb || !video) return;
-    setState(() { busy = true; consent = false; progress = 0; note = 'جارٍ حفظ الانتقالات والصوت داخل الفيديو…'; });
+    if (busy || source == null || !canVideo || !kIsWeb || !video || (autoCut && (secondClip==null || audioFile==null))) return;
+    setState(() { busy = true; consent = false; progress = 0; note = autoCut?'AutoCut • جارٍ تحليل إيقاع الموسيقى…':'جارٍ حفظ الانتقالات والصوت داخل الفيديو…'; });
     try {
+      await stopMusicPreview();
       final rendered = await prepareReelTimeline(source,secondClip,(p) {
         if (mounted) setState(() => progress = p.clamp(0,1).toDouble());
-      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume);
+      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut);
       validateReelVideoBytes(rendered);
       if (mounted) setState(() {
         timelineBase = source; data = rendered; timelineDirty = false;
-        note = 'تم حفظ الانتقالات والصوت داخل الفيديو. شاهد المعاينة.';
+        note = autoCut?'تم إنشاء مونتاج AutoCut. شاهد المعاينة.':'تم حفظ الانتقالات والصوت داخل الفيديو. شاهد المعاينة.';
       });
     } catch(e) { if (mounted) setState(() => note = '${_error(e)} • الفيديو السابق محفوظ.'); }
     finally { if (mounted) setState(() { busy = false; progress = null; }); }
@@ -291,7 +339,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   img.Image? photoSource;
   VipPhotoEdits photoEdits = const VipPhotoEdits();
   double? progress;
-  @override void dispose() { caption.dispose(); super.dispose(); }
+  @override void dispose() { musicFinished?.cancel(); musicPreview?.dispose(); caption.dispose(); super.dispose(); }
   bool get canVideo => _videoEnabled && widget.admin;
   Future<void> applyVideoEffect() async {
     final source = originalVideo;
@@ -334,6 +382,7 @@ class _ReelComposerState extends State<_ReelComposer> {
     if (busy || (isVideo && !canVideo)) return;
     setState(() { busy = true; note = ''; progress = null; });
     try {
+      await stopMusicPreview();
       final picker = ImagePicker();
       // Both iPhone gallery MOV and MP4 are accepted for local preparation.
       final file = isVideo
@@ -400,6 +449,7 @@ class _ReelComposerState extends State<_ReelComposer> {
     if (busy || bytes == null || !consent || (video && (!canVideo || timelineDirty))) return;
     if (FirebaseAuth.instance.currentUser?.uid != widget.user.uid) return;
     setState(() { busy = true; progress = null; note = ''; });
+    await stopMusicPreview();
     final ref = _reels.doc();
     bool created = false;
     try {
@@ -429,7 +479,7 @@ class _ReelComposerState extends State<_ReelComposer> {
       padding: const EdgeInsets.all(14), children: [
         _frame(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (data == null) const SizedBox(height: 160, child: Center(child: Icon(Icons.add_photo_alternate_outlined,size:64,color:_gold)))
-          else if (video) SizedBox(height: 260,child:_ReelVideo(key: ObjectKey(data),bytes:data!,active:!busy))
+          else if (video) SizedBox(height: 260,child:_ReelVideo(key: ObjectKey(data),bytes:data!,active:!busy && previewTrack==null))
           else SizedBox(height: 260,child:Image.memory(data!,fit:BoxFit.contain)),
           if (!video && data != null && photoSource != null)
             OutlinedButton.icon(onPressed:busy?null:editPhoto, icon:const Icon(Icons.auto_fix_high),
@@ -477,7 +527,7 @@ class _ReelComposerState extends State<_ReelComposer> {
           ],
           if (canVideo && kIsWeb && video && data != null) ...[
             const Divider(color:_gold),
-            const Text('VIP Video Transitions',textAlign:TextAlign.center,
+            const Text('VIP Video Editor • Transitions',textAlign:TextAlign.center,
               style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
             const SizedBox(height:6),
             Text(secondClip == null ? 'انتقال في بداية المقطع' : 'انتقال بين المقطعين',textAlign:TextAlign.center),
@@ -511,6 +561,19 @@ class _ReelComposerState extends State<_ReelComposer> {
               if(audioFile!=null) IconButton(onPressed:busy?null:()=>changeTimeline(() { audioFile=null; audioName=null; }),
                 tooltip:'إزالة الملف الصوتي',icon:const Icon(Icons.close)),
             ]),
+            const SizedBox(height:8),
+            const Text('مكتبة موسيقى VIP',textAlign:TextAlign.center,style:TextStyle(color:_gold,fontWeight:FontWeight.bold)),
+            for(final track in musicCatalog.entries) ListTile(
+              contentPadding:EdgeInsets.zero,
+              dense:true,
+              leading:IconButton(tooltip:previewTrack==track.key?'إيقاف المعاينة':'معاينة الموسيقى',
+                onPressed:busy?null:()=>previewMusic(track.key),
+                icon:Icon(previewTrack==track.key?Icons.stop_circle_outlined:Icons.play_circle_outline,color:_gold)),
+              title:Text(track.value,maxLines:1,overflow:TextOverflow.ellipsis),
+              subtitle:const Text('موسيقى أصلية • 8 ثوانٍ'),
+              trailing:OutlinedButton(onPressed:busy?null:()=>chooseMusic(track.key),
+                child:Text(audioName==track.value?'مختار':'اختيار')),
+            ),
             if(audioName!=null) ...[
               Text(audioName!,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis),
               Row(children:[
@@ -521,11 +584,16 @@ class _ReelComposerState extends State<_ReelComposer> {
               ]),
             ],
             Wrap(alignment:WrapAlignment.center,spacing:8,children:[
-              FilledButton.icon(onPressed:busy||(!timelineDirty && timelineBase!=null)?null:applyTimeline,
+              FilledButton.icon(onPressed:busy||(!timelineDirty && timelineBase!=null)?null:()=>applyTimeline(),
                 icon:const Icon(Icons.movie_filter),label:const Text('تطبيق الانتقال والصوت')),
               OutlinedButton.icon(onPressed:busy||(!timelineDirty&&timelineBase==null)?null:restoreTimeline,
                 icon:const Icon(Icons.restore),label:const Text('إلغاء التعديل')),
             ]),
+            const SizedBox(height:6),
+            FilledButton.icon(onPressed:busy||secondClip==null||audioFile==null?null:()=>applyTimeline(autoCut:true),
+              icon:const Icon(Icons.auto_awesome),label:const Text('AutoCut • مونتاج تلقائي')),
+            const Text('AutoCut: اختر مقطعين وصوتاً لإنشاء مونتاج حتى 8 ثوانٍ. يحاول مزامنة الانتقال مع إيقاع الموسيقى.',
+              textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
             if(timelineDirty) const Text('طبّق التعديلات أو ألغها قبل الإرسال.',textAlign:TextAlign.center,style:TextStyle(color:_gold)),
             const Text('مقطع أو مقطعان • مدة نهائية حتى دقيقة • يعمل محلياً على المتصفحات المدعومة.',
               textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
