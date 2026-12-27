@@ -3,6 +3,7 @@ import { Input, BufferSource, Output, BufferTarget, Mp4OutputFormat, CanvasSink,
   AudioSampleSink, AudioSampleSource, AudioSample, Quality, MP4, QTFF, ALL_FORMATS, canEncodeAudio } from 'mediabunny';
 import { registerAacEncoder } from '@mediabunny/aac-encoder';
 import { MAX_INPUT, MAX_OUTPUT } from './convert.mjs';
+import { parseTextStyle,createTextRenderer } from './text-style.mjs';
 
 export const TRANSITIONS = ['none','fade','zoom','flash','spin','glitch','slide','blur'];
 export const SOUNDS = ['none','whoosh','pop','spark'];
@@ -131,7 +132,8 @@ export function estimateCutBeat(pcm,min,max,preferred) {
   return clamp(at,min,max);
 }
 
-export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false) {
+export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false,textStyle=null) {
+  const text=parseTextStyle(textStyle);
   if(!TRANSITIONS.includes(transition)||!SOUNDS.includes(sound)||!Number.isFinite(seconds)||seconds<.3||seconds>1.5||!Number.isFinite(musicVolume)||musicVolume<0||musicVolume>1)fail('إعدادات الانتقال غير صالحة.');
   if(typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined')fail('هذا المتصفح لا يدعم تحرير الانتقالات. يمكنك نشر الفيديو الأصلي.');
   const inputs=[];
@@ -174,6 +176,7 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
     if(bitrate<100000)fail('المدة طويلة بالنسبة لحد 6 MB. اختر مقاطع أقصر.');
     const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext('2d',{alpha:false});
     if(!ctx)fail('تعذر تشغيل محرّر الانتقالات في هذا المتصفح.');
+    const renderText=createTextRenderer(ctx,w,h,text);
     const target=new BufferTarget();output=new Output({format:new Mp4OutputFormat(),target});
     const v=new CanvasSource(canvas,{codec:'avc',quality:new Quality({bitrate,bitrateMode:'constant'})});
     output.addVideoTrack(v,{frameRate:FPS});
@@ -195,6 +198,7 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
         }else if(!b&&overlap>0&&i<overlap){
           drawTransition(ctx,null,aa,w,h,transition,i/Math.max(1,overlap-1));
         }else drawTransition(ctx,null,bb||aa,w,h,'none',1);
+        renderText(i/FPS,total);
         await v.add(i/FPS,1/FPS);
         if(i%8===0)progress(.05+.65*i/totalFrames);
       }

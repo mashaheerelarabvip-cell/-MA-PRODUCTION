@@ -9,7 +9,7 @@ external JSPromise<_ConversionResult> _convert(JSUint8Array bytes, JSFunction on
 @JS('vipEditReelTimeline')
 external JSPromise<_ConversionResult> _editTimeline(JSUint8Array first, JSUint8Array? second,
     JSFunction onProgress, JSString transition, JSNumber seconds, JSString sound,
-    JSUint8Array? music, JSNumber musicVolume, JSBoolean autoCut);
+    JSUint8Array? music, JSNumber musicVolume, JSBoolean autoCut, JSString? textStyle);
 
 extension type _ConversionResult(JSObject _) implements JSObject {
   external JSUint8Array? get bytes;
@@ -20,7 +20,7 @@ Future<void>? _loading;
 
 Future<void> _load() async {
   final script = html.ScriptElement()
-    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v4.js').toString()
+    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v5.js').toString()
     ..async = true;
   final ready = Future.any<void>([
     script.onLoad.first.then<void>((_) {}),
@@ -55,12 +55,12 @@ Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProg
 
 Future<Uint8List> prepareReelTimeline(Uint8List first, Uint8List? second,
     void Function(double) onProgress, {required String transition, required double seconds,
-    String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false}) async {
+    String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false, String? textStyle}) async {
   try { await (_loading ??= _load()); }
   catch (_) { _loading = null; throw StateError('تعذر تحميل محرّر الفيديو. حدّث الصفحة وحاول مجدداً.'); }
   final result = await _editTimeline(first.toJS, second?.toJS, ((JSNumber p) {
     onProgress(p.toDartDouble);
-  }).toJS, transition.toJS, seconds.toJS, sound.toJS, music?.toJS, musicVolume.toJS, autoCut.toJS)
+  }).toJS, transition.toJS, seconds.toJS, sound.toJS, music?.toJS, musicVolume.toJS, autoCut.toJS, textStyle?.toJS)
     .toDart.timeout(const Duration(seconds:190));
   if (result.error != null) throw StateError(result.error!.toDart);
   final data = result.bytes;

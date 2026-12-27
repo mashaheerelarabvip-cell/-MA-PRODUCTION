@@ -10,6 +10,6 @@ Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProg
 
 Future<Uint8List> prepareReelTimeline(Uint8List first, Uint8List? second,
     void Function(double) onProgress, {required String transition, required double seconds,
-    String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false}) async {
+    String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false, String? textStyle}) async {
   throw StateError('محرّر الانتقالات متاح على نسخة الويب المدعومة.');
 }

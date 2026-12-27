@@ -185,6 +185,28 @@ try {
   assert(autoLast.length>=3&&autoLast[2]>autoLast[0]+80&&autoLast[2]>autoLast[1]+80,'AutoCut last video missing');
   assert(audioPeak(autoPath,1,1)>100,'AutoCut music missing');
   console.log('Chrome: AutoCut trimmed two videos to eight seconds and mixed original MP3: PASS');
+  // Export bilingual text into actual video frames, not an HTML overlay.
+  const textOutput=await page.evaluate(async()=>{
+    const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
+    const options=JSON.stringify({text:'VIP مرحبا',style:'box',font:'sans',position:'center',animation:'fade',color:'#e5c477',size:.12});
+    const out=await window.vipEditReelTimeline(first,null,()=>{},'none',.6,'none',null,.3,false,options);
+    return out.error?out:{data:Array.from(out.bytes)};
+  });
+  assert(!textOutput.error,textOutput.error);assert(textOutput.data.length<=MAX_OUTPUT);
+  const textPath=fixture+'.text.mp4';await writeFile(textPath,Uint8Array.from(textOutput.data));assertMedia(textPath);
+  const textFrame=decodeFrame(textPath),originalFrame=decodeFrame(resultPath);
+  assert.equal(textFrame.length,originalFrame.length);
+  // Gold characters and a dark text panel should visibly change the central region.
+  let changed=0;
+  for(let i=Math.floor(textFrame.length*.35);i<Math.floor(textFrame.length*.65);i+=3){
+    if(Math.abs(textFrame[i]-originalFrame[i])+Math.abs(textFrame[i+1]-originalFrame[i+1])+Math.abs(textFrame[i+2]-originalFrame[i+2])>100)changed++;
+  }
+  assert(changed>500,'Text style not visible in exported MP4');
+  const invalidText=await page.evaluate(async()=>{
+    const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
+    return await window.vipEditReelTimeline(first,null,()=>{},'none',.6,'none',null,.3,false,'{"text":"abc","size":999}');
+  });assert(invalidText.error&&!invalidText.bytes);
+  console.log('Chrome: animated bilingual text style encoded and visible in MP4 with audio: PASS');
   const compressed = await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch('/large.mov')).arrayBuffer());
     const result = await window.vipConvertReelVideo(bytes, () => {});

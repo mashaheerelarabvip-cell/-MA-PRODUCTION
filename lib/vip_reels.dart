@@ -218,6 +218,19 @@ class _ReelComposer extends StatefulWidget {
 
 class _ReelComposerState extends State<_ReelComposer> {
   final caption = TextEditingController();
+  final videoText = TextEditingController();
+  String textPreset='classic', textFont='sans', textPosition='center', textAnimation='none', textColor='#ffffff';
+  double textSize=.085;
+  static const textPresets=<String,String>{'classic':'Classic','gold':'Gold','outline':'Outline','neon':'Neon','box':'Box','shadow':'Shadow'};
+  static const textFonts=<String,String>{'sans':'Sans','serif':'Serif','mono':'Mono'};
+  static const textPositions=<String,String>{'top':'أعلى','center':'وسط','bottom':'أسفل'};
+  static const textAnimations=<String,String>{'none':'ثابت','fade':'Fade','slide':'Slide','pop':'Pop'};
+  static const textColors=<String,Color>{'#ffffff':Colors.white,'#e5c477':_gold,'#ff638f':Color(0xffff638f),'#6ef2ff':Color(0xff6ef2ff),'#101010':Color(0xff101010)};
+  String? get videoTextOptions => videoText.text.trim().isEmpty ? null : jsonEncode({
+    'text':videoText.text, 'style':textPreset,'font':textFont,'position':textPosition,
+    'animation':textAnimation,'color':textColor,'size':textSize,
+  });
+
   Uint8List? data;
   bool video = false, busy = false, consent = false;
   String note = '';
@@ -271,7 +284,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   }
   Uint8List? timelineBase, secondClip, audioFile;
   String? secondName, audioName;
-  String transition = 'fade', transitionSound = 'none';
+  String transition = 'none', transitionSound = 'none';
   double transitionSeconds = .6, musicVolume = .3;
   bool timelineDirty = false;
   static const transitions = <String,String>{'none':'بدون انتقال','fade':'Fade','zoom':'Zoom','flash':'Flash','spin':'Spin 3D','glitch':'Glitch','slide':'Slide','blur':'Blur'};
@@ -281,7 +294,8 @@ class _ReelComposerState extends State<_ReelComposer> {
   }
   void resetTimelineFields() {
     timelineBase = null; secondClip = null; audioFile = null;
-    secondName = null; audioName = null; transition = 'fade'; transitionSound = 'none';
+    secondName = null; audioName = null; transition = 'none'; transitionSound = 'none';
+    videoText.clear(); textPreset='classic'; textFont='sans'; textPosition='center'; textAnimation='none'; textColor='#ffffff'; textSize=.085;
     transitionSeconds = .6; musicVolume = .3; timelineDirty = false;
   }
   void restoreTimeline() {
@@ -314,7 +328,7 @@ class _ReelComposerState extends State<_ReelComposer> {
         setState(() { note = 'جارٍ تجهيز المقطع الثاني…'; progress = 0; });
         final prepared = await prepareReelVideo(bytes,(p) { if (mounted) setState(() => progress = p.clamp(0,1).toDouble()); });
         validateReelVideoBytes(prepared);
-        if (mounted) changeTimeline(() { secondClip = prepared; secondName = chosen.name; });
+        if (mounted) changeTimeline(() { secondClip = prepared; secondName = chosen.name; if(transition=='none')transition='fade'; });
       }
     } catch(e) { if (mounted) setState(() => note = _error(e)); }
     finally { if (mounted) setState(() { busy = false; progress = null; }); }
@@ -327,11 +341,11 @@ class _ReelComposerState extends State<_ReelComposer> {
       await stopMusicPreview();
       final rendered = await prepareReelTimeline(source,secondClip,(p) {
         if (mounted) setState(() => progress = p.clamp(0,1).toDouble());
-      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut);
+      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut,textStyle:videoTextOptions);
       validateReelVideoBytes(rendered);
       if (mounted) setState(() {
         timelineBase = source; data = rendered; timelineDirty = false;
-        note = autoCut?'تم إنشاء مونتاج AutoCut. شاهد المعاينة.':'تم حفظ الانتقالات والصوت داخل الفيديو. شاهد المعاينة.';
+        note = autoCut?'تم إنشاء مونتاج AutoCut. شاهد المعاينة.':'تم حفظ تعديلات الفيديو. شاهد المعاينة.';
       });
     } catch(e) { if (mounted) setState(() => note = '${_error(e)} • الفيديو السابق محفوظ.'); }
     finally { if (mounted) setState(() { busy = false; progress = null; }); }
@@ -339,7 +353,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   img.Image? photoSource;
   VipPhotoEdits photoEdits = const VipPhotoEdits();
   double? progress;
-  @override void dispose() { musicFinished?.cancel(); musicPreview?.dispose(); caption.dispose(); super.dispose(); }
+  @override void dispose() { musicFinished?.cancel(); musicPreview?.dispose(); caption.dispose(); videoText.dispose(); super.dispose(); }
   bool get canVideo => _videoEnabled && widget.admin;
   Future<void> applyVideoEffect() async {
     final source = originalVideo;
@@ -583,9 +597,54 @@ class _ReelComposerState extends State<_ReelComposer> {
                 Text('${(musicVolume*100).round()}%'),
               ]),
             ],
+            const Divider(color:_gold),
+            const Text('Text Style',textAlign:TextAlign.center,
+              style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
+            TextField(controller:videoText,maxLength:120,maxLines:2,enabled:!busy,
+              onChanged:(_)=>changeTimeline((){}),decoration:const InputDecoration(labelText:'نص على الفيديو',hintText:'اكتب بالعربية أو بالإنجليزية')),
+            if(videoText.text.trim().isNotEmpty) ...[
+              Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:16),
+                color:const Color(0xff22141d),
+                child:Text(videoText.text,maxLines:4,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
+                  style:TextStyle(fontSize:18+textSize*100,fontWeight:FontWeight.bold,
+                    color:textColors[textColor],fontFamily:textFont=='mono'?'monospace':textFont=='serif'?'serif':null,
+                    backgroundColor:textPreset=='box'?Colors.black87:null,
+                    shadows:[Shadow(color:textPreset=='neon'?textColors[textColor]!:Colors.black,
+                      blurRadius:textPreset=='neon'?16:5,offset:const Offset(0,2))]))),
+              Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+                for(final item in textPresets.entries) ChoiceChip(label:Text(item.value),selected:textPreset==item.key,
+                  onSelected:busy?null:(_)=>changeTimeline(()=>textPreset=item.key)),
+              ]),
+              const SizedBox(height:4),
+              Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+                for(final item in textFonts.entries) ChoiceChip(label:Text(item.value),selected:textFont==item.key,
+                  onSelected:busy?null:(_)=>changeTimeline(()=>textFont=item.key)),
+              ]),
+              Wrap(alignment:WrapAlignment.center,spacing:4,children:[
+                for(final item in textColors.entries) IconButton(
+                  tooltip:'لون النص',onPressed:busy?null:()=>changeTimeline(()=>textColor=item.key),
+                  icon:Container(width:26,height:26,decoration:BoxDecoration(color:item.value,shape:BoxShape.circle,
+                    border:Border.all(color:textColor==item.key?_gold:Colors.white54,width:textColor==item.key?3:1)),
+                    child:textColor==item.key?Icon(Icons.check,size:18,color:item.key=='#101010'?Colors.white:Colors.black):null)),
+              ]),
+              Row(children:[
+                const Text('حجم النص'),
+                Expanded(child:Slider(value:textSize,min:.045,max:.12,onChanged:busy?null:(v)=>changeTimeline(()=>textSize=v))),
+              ]),
+              Wrap(alignment:WrapAlignment.center,spacing:6,children:[
+                for(final item in textPositions.entries) ChoiceChip(label:Text(item.value),selected:textPosition==item.key,
+                  onSelected:busy?null:(_)=>changeTimeline(()=>textPosition=item.key)),
+              ]),
+              Wrap(alignment:WrapAlignment.center,spacing:6,children:[
+                for(final item in textAnimations.entries) ChoiceChip(label:Text(item.value),selected:textAnimation==item.key,
+                  onSelected:busy?null:(_)=>changeTimeline(()=>textAnimation=item.key)),
+              ]),
+              const Text('النص يُحفظ داخل الفيديو عند تطبيق التعديل. شكل الخط النهائي يعتمد على المتصفح.',
+                textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
+            ],
             Wrap(alignment:WrapAlignment.center,spacing:8,children:[
               FilledButton.icon(onPressed:busy||(!timelineDirty && timelineBase!=null)?null:()=>applyTimeline(),
-                icon:const Icon(Icons.movie_filter),label:const Text('تطبيق الانتقال والصوت')),
+                icon:const Icon(Icons.movie_filter),label:const Text('حفظ تعديل الفيديو')),
               OutlinedButton.icon(onPressed:busy||(!timelineDirty&&timelineBase==null)?null:restoreTimeline,
                 icon:const Icon(Icons.restore),label:const Text('إلغاء التعديل')),
             ]),
