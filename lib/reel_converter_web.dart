@@ -6,6 +6,9 @@ import 'dart:typed_data';
 @JS('vipConvertReelVideo')
 external JSPromise<_ConversionResult> _convert(JSUint8Array bytes, JSFunction onProgress, JSString effect, JSNumber strength);
 
+@JS('vipStillToReelVideo')
+external JSPromise<_ConversionResult> _stillToVideo(JSUint8Array bytes, JSFunction onProgress);
+
 @JS('vipEditReelTimeline')
 external JSPromise<_ConversionResult> _editTimeline(JSUint8Array first, JSUint8Array? second,
     JSFunction onProgress, JSString transition, JSNumber seconds, JSString sound,
@@ -20,7 +23,7 @@ Future<void>? _loading;
 
 Future<void> _load() async {
   final script = html.ScriptElement()
-    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v6.js').toString()
+    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v7.js').toString()
     ..async = true;
   final ready = Future.any<void>([
     script.onLoad.first.then<void>((_) {}),
@@ -65,5 +68,17 @@ Future<Uint8List> prepareReelTimeline(Uint8List first, Uint8List? second,
   if (result.error != null) throw StateError(result.error!.toDart);
   final data = result.bytes;
   if (data == null) throw StateError('تعذر تجهيز الفيديو.');
+  return data.toDart;
+}
+
+Future<Uint8List> prepareReelStill(Uint8List bytes, void Function(double) onProgress) async {
+  try { await (_loading ??= _load()); }
+  catch (_) { _loading=null; throw StateError('تعذر تحميل محرّر الفيديو. حدّث الصفحة وحاول مجدداً.'); }
+  final result=await _stillToVideo(bytes.toJS,((JSNumber p){
+    onProgress(p.toDartDouble);
+  }).toJS).toDart.timeout(const Duration(seconds:130));
+  if(result.error!=null)throw StateError(result.error!.toDart);
+  final data=result.bytes;
+  if(data==null)throw StateError('تعذر تجهيز الصورة.');
   return data.toDart;
 }

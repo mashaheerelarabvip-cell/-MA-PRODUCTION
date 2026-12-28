@@ -1,5 +1,5 @@
 import { convertReelVideo } from './convert.mjs';
-import { editReelTimeline } from './timeline.mjs';
+import { editReelTimeline, stillToReelVideo } from './timeline.mjs';
 
 // The same bundled script is loaded on demand and run as a dedicated worker.
 // The input stays local; transfer a copy so the caller's Dart buffer survives.
@@ -29,6 +29,7 @@ if (typeof document !== 'undefined') {
     }
   });
   window.vipConvertReelVideo = (bytes,onProgress,effect='none',strength=.7) => run({bytes,effect,strength},onProgress);
+  window.vipStillToReelVideo = (bytes,onProgress) => run({action:'still',bytes},onProgress);
   window.vipEditReelTimeline = (bytes,second,onProgress,transition,seconds,sound,music,musicVolume,autoCut=false,textStyle=null,extras=[]) => run({action:'timeline',bytes,second,transition,seconds,sound,music,musicVolume,autoCut,textStyle,extras},onProgress,180000);
 } else {
   self.onmessage = async ({data}) => {
@@ -37,6 +38,7 @@ if (typeof document !== 'undefined') {
       const report=progress=>self.postMessage({progress});
       const bytes = input.action==='timeline'
         ? await editReelTimeline(input.bytes,input.second,report,input.transition,input.seconds,input.sound,input.music,input.musicVolume,input.autoCut,input.textStyle,input.extras)
+        : input.action==='still' ? await stillToReelVideo(input.bytes,report)
         : await convertReelVideo(input.bytes,report,input.effect,input.strength);
       self.postMessage({bytes}, [bytes.buffer]);
     } catch (error) {
