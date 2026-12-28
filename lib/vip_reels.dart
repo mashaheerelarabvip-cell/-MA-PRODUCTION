@@ -395,6 +395,17 @@ class _ReelComposerState extends State<_ReelComposer> {
     } catch(e) { if(mounted)setState(()=>note='${_error(e)} • المقاطع السابقة محفوظة.'); }
     finally { if(mounted)setState((){busy=false;progress=null;}); }
   }
+  final videoEditorKey=GlobalKey();
+  Future<void> openVideoEditor() async {
+    if(busy || !canVideo || !kIsWeb)return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if(!video || data==null)await pick(true);
+    if(!mounted || !video || data==null)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      final target=videoEditorKey.currentContext;
+      if(mounted && target!=null)Scrollable.ensureVisible(target,duration:const Duration(milliseconds:300),alignment:.04);
+    });
+  }
   Future<void> openAutoCut() async {
     if(busy || !canVideo || !kIsWeb) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -630,6 +641,8 @@ class _ReelComposerState extends State<_ReelComposer> {
             icon:const Icon(Icons.video_collection_outlined),label:const Text('اختيار من معرض الفيديو')),
           if(canVideo && kIsWeb) ...[
             const SizedBox(height:8),
+            OutlinedButton.icon(onPressed:busy?null:openVideoEditor,icon:const Icon(Icons.movie_filter),
+              label:const Text('Video Editor • محرّر الفيديو')),
             FilledButton.icon(onPressed:busy?null:openAutoCut,icon:const Icon(Icons.auto_awesome),
               label:const Text('AutoCut • اختيار عدة فيديوهات')),
             if(autoCutItems.length>1) Text('${autoCutItems.length} مقاطع في القائمة',textAlign:TextAlign.center,style:const TextStyle(color:_gold)),
@@ -669,6 +682,9 @@ class _ReelComposerState extends State<_ReelComposer> {
           ],
           if (canVideo && kIsWeb && video && data != null) ...[
             const Divider(color:_gold),
+            Text('VIP Video Editor',key:videoEditorKey,textAlign:TextAlign.center,
+              style:const TextStyle(color:_gold,fontSize:19,fontWeight:FontWeight.bold)),
+            const SizedBox(height:6),
             const Text('Text Style • أنواع الخطوط',textAlign:TextAlign.center,
               style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
               Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
