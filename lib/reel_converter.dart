@@ -10,10 +10,15 @@ Future<Uint8List> prepareReelVideo(Uint8List bytes, void Function(double) onProg
 
 Future<Uint8List> prepareReelTimeline(Uint8List first, Uint8List? second,
     void Function(double) onProgress, {required String transition, required double seconds,
-    String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false, String? textStyle, List<Uint8List> extras = const []}) async {
+    String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false, String? textStyle, List<Uint8List> extras = const [], double musicStart = 0}) async {
   throw StateError('محرّر الانتقالات متاح على نسخة الويب المدعومة.');
 }
 
 Future<Uint8List> prepareReelStill(Uint8List bytes, void Function(double) onProgress) async {
   throw StateError('تحويل الصور إلى فيديو متاح على نسخة الويب المدعومة.');
 }
+
+Future<List<Map<String,dynamic>>> listArtistTracks(String owner) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');
+Future<void> saveArtistTrack(String owner,String artist,String title,String source,String mime,Uint8List bytes) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');
+Future<Uint8List> readArtistTrack(String owner,String id) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');
+Future<void> removeArtistTrack(String owner,String id) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');

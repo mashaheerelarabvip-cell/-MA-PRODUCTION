@@ -87,7 +87,7 @@ async function blendAudio(track,start,duration,offset,pcm,gain) {
   const sink=new AudioSampleSink(track);
   const end=start+duration;
   // Read from initial packet so that a sample spanning the clip start is not lost.
-  for await(const sample of sink.samples(undefined,end)){
+  for await(const sample of sink.samples(start>.3?start-.25:undefined,end)){
     try{
       const count=sample.numberOfFrames,rate=sample.sampleRate,channels=sample.numberOfChannels;
       const left=new Float32Array(count),right=channels>1?new Float32Array(count):left;
@@ -159,8 +159,9 @@ export function planAutoCut(clips,musicFrames,seconds,transition,pcm){
   return {overlap,totalFrames};
 }
 
-export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false,textStyle=null,extras=[]) {
+export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false,textStyle=null,extras=[],musicStart=0) {
   const text=parseTextStyle(textStyle);
+  if(!Number.isFinite(musicStart)||musicStart<0||musicStart>900)fail('موضع بداية الصوت غير صالح.');
   if(!Array.isArray(extras)||extras.length>3||(!autoCut&&extras.length)||(!second&&extras.length))fail('AutoCut يدعم 2 إلى 5 مقاطع.');
   if(!TRANSITIONS.includes(transition)||!SOUNDS.includes(sound)||!Number.isFinite(seconds)||seconds<.3||seconds>1.5||!Number.isFinite(musicVolume)||musicVolume<0||musicVolume>1)fail('إعدادات الانتقال غير صالحة.');
   if(typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined')fail('هذا المتصفح لا يدعم تحرير الانتقالات. يمكنك نشر الفيديو الأصلي.');
@@ -173,17 +174,20 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
     let overlap=transition==='none'?0:Math.max(1,Math.min(Math.round(seconds*FPS),Math.floor(a.frames/2),b?Math.floor(b.frames/2):Infinity));
     a.offset=0;if(b)b.offset=a.frames-overlap;
     let totalFrames=b?b.offset+b.frames:a.frames,total=totalFrames/FPS;
-    let additional=null;
+    let additional=null, additionalStart=0, additionalRemaining=0;
     if(music){
       if(!(music instanceof Uint8Array)||music.length<1||music.length>20*1024*1024)fail('اختر ملفاً صوتياً حتى 20 MB.');
       const input=new Input({source:new BufferSource(music),formats:ALL_FORMATS});inputs.push(input);
       additional=await input.getPrimaryAudioTrack();
       if(!additional)fail('لم يتم العثور على صوت صالح في الملف.');
+      additionalStart=Math.max(0,await additional.getFirstTimestamp())+musicStart;
+      additionalRemaining=Math.max(0,await additional.computeDuration()-additionalStart);
+      if(additionalRemaining<.05)fail('اختر بداية أقرب للصوت.');
     }
     if(autoCut){
       if(!b||!additional)fail('AutoCut يحتاج مقطعين على الأقل وملف موسيقى.');
-      const mStart=Math.max(0,await additional.getFirstTimestamp());
-      const mDuration=Math.min(8,Math.max(0,await additional.computeDuration()-mStart));
+      const mStart=additionalStart;
+      const mDuration=Math.min(8,additionalRemaining);
       if(mDuration<2)fail('اختر موسيقى مدتها ثانيتان على الأقل.');
       const pcm=new Float32Array(Math.round(mDuration*RATE)*2);
       await blendAudio(additional,mStart,mDuration,0,pcm,()=>1);
@@ -247,8 +251,7 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
           (i>0&&fade>0?clamp(t/fade):1)*(i<clips.length-1&&fade>0?clamp((c.duration-t)/fade):1));
       }
       if(additional){
-        const st=Math.max(0,await additional.getFirstTimestamp());
-        await blendAudio(additional,st,Math.min(total,Math.max(0,await additional.computeDuration()-st)),0,pcm,()=>musicVolume);
+        await blendAudio(additional,additionalStart,Math.min(total,additionalRemaining),0,pcm,()=>musicVolume);
       }
       if(sound!=='none'){
         const points=clips.length>1?clips.slice(1).map(c=>c.offset/FPS):[0];
