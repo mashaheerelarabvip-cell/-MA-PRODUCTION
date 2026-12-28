@@ -216,6 +216,12 @@ class _ReelComposer extends StatefulWidget {
   @override State<_ReelComposer> createState() => _ReelComposerState();
 }
 
+class _AutoCutClip {
+  final Uint8List bytes;
+  final String name;
+  const _AutoCutClip(this.bytes,this.name);
+}
+
 class _ReelComposerState extends State<_ReelComposer> {
   final caption = TextEditingController();
   final videoText = TextEditingController();
@@ -284,6 +290,12 @@ class _ReelComposerState extends State<_ReelComposer> {
   }
   Uint8List? timelineBase, secondClip, audioFile;
   String? secondName, audioName;
+  final List<_AutoCutClip> extraClips = [];
+  List<_AutoCutClip> get autoCutItems => [
+    if(video && (timelineBase ?? data)!=null) _AutoCutClip((timelineBase ?? data)!,videoFileName ?? 'MP4'),
+    if(secondClip!=null) _AutoCutClip(secondClip!,secondName ?? 'MP4'),
+    ...extraClips,
+  ];
   String transition = 'none', transitionSound = 'none';
   double transitionSeconds = .6, musicVolume = .3;
   bool timelineDirty = false;
@@ -292,8 +304,12 @@ class _ReelComposerState extends State<_ReelComposer> {
   void changeTimeline(VoidCallback edit) {
     setState(() { edit(); timelineDirty = true; consent = false; note = ''; });
   }
+  void changeTextStyle(VoidCallback edit) {
+    if(videoText.text.trim().isEmpty){setState(edit);}
+    else{changeTimeline(edit);}
+  }
   void resetTimelineFields() {
-    timelineBase = null; secondClip = null; audioFile = null;
+    timelineBase = null; secondClip = null; audioFile = null; extraClips.clear();
     secondName = null; audioName = null; transition = 'none'; transitionSound = 'none';
     videoText.clear(); textPreset='classic'; textFont='sans'; textPosition='center'; textAnimation='none'; textColor='#ffffff'; textSize=.085;
     transitionSeconds = .6; musicVolume = .3; timelineDirty = false;
@@ -310,13 +326,13 @@ class _ReelComposerState extends State<_ReelComposer> {
     if (busy || !canVideo || !kIsWeb || !video || data == null) return;
     setState(() { busy = true; progress = null; note = ''; });
     try {
-      await stopMusicPreview();
       final chosen = await files.openFile(acceptedTypeGroups: audio ? const [
         files.XTypeGroup(label:'Audio', extensions:['mp3','m4a','wav','aac','ogg','flac'], mimeTypes:['audio/mpeg','audio/mp4','audio/wav','audio/aac','audio/ogg','audio/flac']),
       ] : const [
         files.XTypeGroup(label:'MOV / MP4',extensions:['mp4','mov'],mimeTypes:['video/mp4','video/quicktime']),
       ]);
       if (chosen == null || !mounted) return;
+      await stopMusicPreview();
       final size = await chosen.length().timeout(const Duration(seconds:30));
       if (size < 1 || size > (audio?20:50)*1024*1024) throw StateError(audio?'اختر صوتاً حتى 20 MB.':'اختر فيديو حتى 50 MB.');
       final bytes = await chosen.readAsBytes().timeout(const Duration(seconds:30));
@@ -333,7 +349,124 @@ class _ReelComposerState extends State<_ReelComposer> {
     } catch(e) { if (mounted) setState(() => note = _error(e)); }
     finally { if (mounted) setState(() { busy = false; progress = null; }); }
   }
+  // Preserve selection order and the previous draft if any conversion fails.
+  void setAutoCutItems(List<_AutoCutClip> items) {
+    if(items.isEmpty) return;
+    if(!video) resetTimelineFields();
+    timelineBase=null; data=items.first.bytes; originalVideo=items.first.bytes;
+    video=true; videoFileName=items.first.name; photoSource=null;
+    photoEdits=const VipPhotoEdits(); appliedEffect='none';
+    secondClip=items.length>1?items[1].bytes:null;
+    secondName=items.length>1?items[1].name:null;
+    extraClips..clear()..addAll(items.skip(2));
+    if(items.length>1 && transition=='none') transition='fade';
+    timelineDirty=true; consent=false;
+    note='تم اختيار ${items.length} مقاطع. اختر الموسيقى ثم أنشئ المونتاج.';
+  }
+  Future<void> pickAutoCutClips({bool append=false}) async {
+    if(busy || !canVideo || !kIsWeb) return;
+    final previous=append?autoCutItems:<_AutoCutClip>[];
+    if(previous.length>=5) return;
+    setState(() { busy=true; progress=null; note=''; });
+    try {
+      // Open the picker without a preceding asynchronous operation on iOS.
+      final chosen=await files.openFiles(acceptedTypeGroups:const [
+        files.XTypeGroup(label:'MOV / MP4',extensions:['mp4','mov'],mimeTypes:['video/mp4','video/quicktime']),
+      ]);
+      if(!mounted || chosen.isEmpty) return;
+      if(chosen.length+previous.length>5) throw StateError('اختر حتى 5 مقاطع فقط.');
+      await stopMusicPreview();
+      final prepared=<_AutoCutClip>[...previous];
+      for(var i=0;i<chosen.length;i++){
+        final file=chosen[i];
+        if(!mounted) return;
+        setState(() { note='جارٍ تجهيز المقطع ${i+1} من ${chosen.length}…'; progress=i/chosen.length; });
+        final size=await file.length().timeout(const Duration(seconds:30));
+        if(size<1 || size>50*1024*1024) throw StateError('كل فيديو يجب ألا يتجاوز 50 MB.');
+        final bytes=await file.readAsBytes().timeout(const Duration(seconds:30));
+        if(bytes.isEmpty || bytes.length>50*1024*1024) throw StateError('حجم الفيديو غير صالح.');
+        final clip=await prepareReelVideo(bytes,(p){
+          if(mounted)setState(()=>progress=(i+p.clamp(0,1))/chosen.length);
+        });
+        validateReelVideoBytes(clip);
+        prepared.add(_AutoCutClip(clip,file.name));
+      }
+      if(mounted)setState(()=>setAutoCutItems(prepared));
+    } catch(e) { if(mounted)setState(()=>note='${_error(e)} • المقاطع السابقة محفوظة.'); }
+    finally { if(mounted)setState((){busy=false;progress=null;}); }
+  }
+  final videoEditorKey=GlobalKey();
+  Future<void> openVideoEditor() async {
+    if(busy || !canVideo || !kIsWeb)return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if(!video || data==null)await pick(true);
+    if(!mounted || !video || data==null)return;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      final target=videoEditorKey.currentContext;
+      if(mounted && target!=null)Scrollable.ensureVisible(target,duration:const Duration(milliseconds:300),alignment:.04);
+    });
+  }
+  Future<void> openAutoCut() async {
+    if(busy || !canVideo || !kIsWeb) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    while(mounted && !busy){
+      final items=autoCutItems;
+      final action=await showDialog<String>(context:context,builder:(dialogContext){
+        void choose(String value)=>Navigator.pop(dialogContext,value);
+        return AlertDialog(
+          title:const Text('AutoCut • مونتاج تلقائي'),
+          scrollable:true,
+          content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            const Text('اختر 2–5 فيديوهات لتركيب مونتاج واحد حتى 8 ثوانٍ.'),
+            const SizedBox(height:10),
+            FilledButton.icon(onPressed:()=>choose('batch'),icon:const Icon(Icons.video_library_outlined),label:const Text('اختيار عدة فيديوهات')),
+            if(items.isNotEmpty && items.length<5) OutlinedButton.icon(onPressed:()=>choose('append'),icon:const Icon(Icons.add),label:const Text('إضافة فيديوهات للقائمة')),
+            Text('المقاطع: ${items.length} / 5',style:const TextStyle(color:_gold)),
+            for(var i=0;i<items.length;i++) ListTile(
+              contentPadding:EdgeInsets.zero,dense:true,
+              leading:Text('${i+1}'),title:Text(items[i].name,maxLines:2,overflow:TextOverflow.ellipsis),
+              trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+                IconButton(visualDensity:VisualDensity.compact,iconSize:20,tooltip:'تحريك لأعلى',onPressed:i==0?null:()=>choose('up:$i'),icon:const Icon(Icons.keyboard_arrow_up)),
+                IconButton(visualDensity:VisualDensity.compact,iconSize:20,tooltip:'تحريك لأسفل',onPressed:i==items.length-1?null:()=>choose('down:$i'),icon:const Icon(Icons.keyboard_arrow_down)),
+                IconButton(visualDensity:VisualDensity.compact,iconSize:20,tooltip:'إزالة المقطع',onPressed:items.length<2?null:()=>choose('remove:$i'),icon:const Icon(Icons.close)),
+              ]),
+            ),
+            const Divider(),
+            const Text('اختر الموسيقى',style:TextStyle(color:_gold,fontWeight:FontWeight.bold)),
+            if(audioName!=null) Text('✓ $audioName'),
+            for(final track in musicCatalog.entries) OutlinedButton(onPressed:()=>choose('music:${track.key}'),child:Text(track.value)),
+            OutlinedButton.icon(onPressed:items.isEmpty?null:()=>choose('audio'),icon:const Icon(Icons.library_music_outlined),label:const Text('اختيار ملف صوت من جهازك')),
+            if(items.length<2 || audioFile==null) const Text('يلزم مقطعان على الأقل وموسيقى لتفعيل الإنشاء.',style:TextStyle(color:_gold)),
+            if(note.isNotEmpty) Padding(padding:const EdgeInsets.only(top:8),child:Text(note)),
+          ])),
+          actions:[
+            TextButton(onPressed:()=>choose('close'),child:const Text('إغلاق')),
+            FilledButton.icon(onPressed:items.length>=2 && audioFile!=null?()=>choose('start'):null,
+              icon:const Icon(Icons.auto_awesome),label:const Text('إنشاء المونتاج')),
+          ],
+        );
+      });
+      if(!mounted || action==null || action=='close')return;
+      if(action=='start'){await applyTimeline(autoCut:true);return;}
+      if(action=='batch' || action=='append') {await pickAutoCutClips(append:action=='append');}
+      else if(action=='audio'){await pickTimelineFile(true);}
+      else if(action.startsWith('music:')){await chooseMusic(action.substring(6));}
+      else {
+        final parts=action.split(':');
+        final i=int.tryParse(parts.last);
+        if(i!=null && i>=0 && i<items.length){
+          if(parts.first=='remove' && items.length>1) {items.removeAt(i);}
+          else {
+            final j=parts.first=='up'?i-1:i+1;
+            if(j>=0 && j<items.length){final clip=items[i];items[i]=items[j];items[j]=clip;}
+          }
+          setState(()=>setAutoCutItems(items));
+        }
+      }
+    }
+  }
   Future<void> applyTimeline({bool autoCut = false}) async {
+    if(!autoCut && extraClips.isNotEmpty){await openAutoCut();return;}
     final source = timelineBase ?? data;
     if (busy || source == null || !canVideo || !kIsWeb || !video || (autoCut && (secondClip==null || audioFile==null))) return;
     setState(() { busy = true; consent = false; progress = 0; note = autoCut?'AutoCut • جارٍ تحليل إيقاع الموسيقى…':'جارٍ حفظ الانتقالات والصوت داخل الفيديو…'; });
@@ -341,7 +474,7 @@ class _ReelComposerState extends State<_ReelComposer> {
       await stopMusicPreview();
       final rendered = await prepareReelTimeline(source,secondClip,(p) {
         if (mounted) setState(() => progress = p.clamp(0,1).toDouble());
-      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut,textStyle:videoTextOptions);
+      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut,textStyle:videoTextOptions,extras:extraClips.map((c)=>c.bytes).toList());
       validateReelVideoBytes(rendered);
       if (mounted) setState(() {
         timelineBase = source; data = rendered; timelineDirty = false;
@@ -506,6 +639,14 @@ class _ReelComposerState extends State<_ReelComposer> {
           if (canVideo && kIsWeb) TextButton.icon(
             onPressed:busy?null:()=>pick(true, fromGallery:true),
             icon:const Icon(Icons.video_collection_outlined),label:const Text('اختيار من معرض الفيديو')),
+          if(canVideo && kIsWeb) ...[
+            const SizedBox(height:8),
+            OutlinedButton.icon(onPressed:busy?null:openVideoEditor,icon:const Icon(Icons.movie_filter),
+              label:const Text('Video Editor • محرّر الفيديو')),
+            FilledButton.icon(onPressed:busy?null:openAutoCut,icon:const Icon(Icons.auto_awesome),
+              label:const Text('AutoCut • اختيار عدة فيديوهات')),
+            if(autoCutItems.length>1) Text('${autoCutItems.length} مقاطع في القائمة',textAlign:TextAlign.center,style:const TextStyle(color:_gold)),
+          ],
           if (video && data != null) ...[
             const SizedBox(height:8),
             Text('تم اختيار: ${videoFileName ?? 'MP4'} • ${(data!.length / 1024).toStringAsFixed(0)} KB',
@@ -541,17 +682,65 @@ class _ReelComposerState extends State<_ReelComposer> {
           ],
           if (canVideo && kIsWeb && video && data != null) ...[
             const Divider(color:_gold),
+            Text('VIP Video Editor',key:videoEditorKey,textAlign:TextAlign.center,
+              style:const TextStyle(color:_gold,fontSize:19,fontWeight:FontWeight.bold)),
+            const SizedBox(height:6),
+            const Text('Text Style • أنواع الخطوط',textAlign:TextAlign.center,
+              style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
+              Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+                for(final item in textPresets.entries) ChoiceChip(label:Text(item.value),selected:textPreset==item.key,
+                  onSelected:busy?null:(_)=>changeTextStyle(()=>textPreset=item.key)),
+              ]),
+            TextField(controller:videoText,maxLength:120,maxLines:2,enabled:!busy,
+              onChanged:(_)=>changeTimeline((){}),decoration:const InputDecoration(labelText:'نص على الفيديو',hintText:'اكتب بالعربية أو بالإنجليزية')),
+            ...[
+              Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:16),
+                color:const Color(0xff22141d),
+                child:Text(videoText.text.trim().isEmpty?'VIP • مرحباً':videoText.text,maxLines:4,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
+                  style:TextStyle(fontSize:18+textSize*100,fontWeight:FontWeight.bold,
+                    color:textPreset=='gold'?_gold:textColors[textColor],fontFamily:textFont=='mono'?'monospace':textFont=='serif'?'serif':null,
+                    backgroundColor:textPreset=='box'?Colors.black87:null,
+                    shadows:[Shadow(color:textPreset=='neon'?textColors[textColor]!:Colors.black,
+                      blurRadius:textPreset=='neon'?16:5,offset:const Offset(0,2))]))),
+              const SizedBox(height:4),
+              Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+                for(final item in textFonts.entries) ChoiceChip(label:Text(item.value),selected:textFont==item.key,
+                  onSelected:busy?null:(_)=>changeTextStyle(()=>textFont=item.key)),
+              ]),
+              Wrap(alignment:WrapAlignment.center,spacing:4,children:[
+                for(final item in textColors.entries) IconButton(
+                  tooltip:'لون النص',onPressed:busy?null:()=>changeTextStyle(()=>textColor=item.key),
+                  icon:Container(width:26,height:26,decoration:BoxDecoration(color:item.value,shape:BoxShape.circle,
+                    border:Border.all(color:textColor==item.key?_gold:Colors.white54,width:textColor==item.key?3:1)),
+                    child:textColor==item.key?Icon(Icons.check,size:18,color:item.key=='#101010'?Colors.white:Colors.black):null)),
+              ]),
+              Row(children:[
+                const Text('حجم النص'),
+                Expanded(child:Slider(value:textSize,min:.045,max:.12,onChanged:busy?null:(v)=>changeTextStyle(()=>textSize=v))),
+              ]),
+              Wrap(alignment:WrapAlignment.center,spacing:6,children:[
+                for(final item in textPositions.entries) ChoiceChip(label:Text(item.value),selected:textPosition==item.key,
+                  onSelected:busy?null:(_)=>changeTextStyle(()=>textPosition=item.key)),
+              ]),
+              Wrap(alignment:WrapAlignment.center,spacing:6,children:[
+                for(final item in textAnimations.entries) ChoiceChip(label:Text(item.value),selected:textAnimation==item.key,
+                  onSelected:busy?null:(_)=>changeTextStyle(()=>textAnimation=item.key)),
+              ]),
+              const Text('النص يُحفظ داخل الفيديو عند تطبيق التعديل. شكل الخط النهائي يعتمد على المتصفح.',
+                textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
+            ],
+            const Divider(color:_gold),
             const Text('VIP Video Editor • Transitions',textAlign:TextAlign.center,
               style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
             const SizedBox(height:6),
-            Text(secondClip == null ? 'انتقال في بداية المقطع' : 'انتقال بين المقطعين',textAlign:TextAlign.center),
-            Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:4,children:[
+            Text(secondClip == null ? 'انتقال في بداية المقطع' : 'انتقال بين ${autoCutItems.length} مقاطع',textAlign:TextAlign.center),
+            if(extraClips.isEmpty) Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:4,children:[
               OutlinedButton.icon(onPressed:busy?null:()=>pickTimelineFile(false),
                 icon:const Icon(Icons.add_to_photos_outlined),label:Text(secondClip==null?'إضافة مقطع ثانٍ':'تغيير المقطع الثاني')),
               if (secondClip!=null) IconButton(onPressed:busy?null:()=>changeTimeline(() { secondClip=null; secondName=null; }),
                 tooltip:'إزالة المقطع الثاني',icon:const Icon(Icons.close)),
             ]),
-            if(secondName!=null) Text(secondName!,maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center),
+            if(secondName!=null && extraClips.isEmpty) Text(secondName!,maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center),
             Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
               for(final item in transitions.entries) ChoiceChip(label:Text(item.value),selected:transition==item.key,
                 onSelected:busy?null:(_)=>changeTimeline(()=>transition=item.key)),
@@ -597,64 +786,19 @@ class _ReelComposerState extends State<_ReelComposer> {
                 Text('${(musicVolume*100).round()}%'),
               ]),
             ],
-            const Divider(color:_gold),
-            const Text('Text Style',textAlign:TextAlign.center,
-              style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
-            TextField(controller:videoText,maxLength:120,maxLines:2,enabled:!busy,
-              onChanged:(_)=>changeTimeline((){}),decoration:const InputDecoration(labelText:'نص على الفيديو',hintText:'اكتب بالعربية أو بالإنجليزية')),
-            if(videoText.text.trim().isNotEmpty) ...[
-              Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:16),
-                color:const Color(0xff22141d),
-                child:Text(videoText.text,maxLines:4,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
-                  style:TextStyle(fontSize:18+textSize*100,fontWeight:FontWeight.bold,
-                    color:textColors[textColor],fontFamily:textFont=='mono'?'monospace':textFont=='serif'?'serif':null,
-                    backgroundColor:textPreset=='box'?Colors.black87:null,
-                    shadows:[Shadow(color:textPreset=='neon'?textColors[textColor]!:Colors.black,
-                      blurRadius:textPreset=='neon'?16:5,offset:const Offset(0,2))]))),
-              Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
-                for(final item in textPresets.entries) ChoiceChip(label:Text(item.value),selected:textPreset==item.key,
-                  onSelected:busy?null:(_)=>changeTimeline(()=>textPreset=item.key)),
-              ]),
-              const SizedBox(height:4),
-              Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
-                for(final item in textFonts.entries) ChoiceChip(label:Text(item.value),selected:textFont==item.key,
-                  onSelected:busy?null:(_)=>changeTimeline(()=>textFont=item.key)),
-              ]),
-              Wrap(alignment:WrapAlignment.center,spacing:4,children:[
-                for(final item in textColors.entries) IconButton(
-                  tooltip:'لون النص',onPressed:busy?null:()=>changeTimeline(()=>textColor=item.key),
-                  icon:Container(width:26,height:26,decoration:BoxDecoration(color:item.value,shape:BoxShape.circle,
-                    border:Border.all(color:textColor==item.key?_gold:Colors.white54,width:textColor==item.key?3:1)),
-                    child:textColor==item.key?Icon(Icons.check,size:18,color:item.key=='#101010'?Colors.white:Colors.black):null)),
-              ]),
-              Row(children:[
-                const Text('حجم النص'),
-                Expanded(child:Slider(value:textSize,min:.045,max:.12,onChanged:busy?null:(v)=>changeTimeline(()=>textSize=v))),
-              ]),
-              Wrap(alignment:WrapAlignment.center,spacing:6,children:[
-                for(final item in textPositions.entries) ChoiceChip(label:Text(item.value),selected:textPosition==item.key,
-                  onSelected:busy?null:(_)=>changeTimeline(()=>textPosition=item.key)),
-              ]),
-              Wrap(alignment:WrapAlignment.center,spacing:6,children:[
-                for(final item in textAnimations.entries) ChoiceChip(label:Text(item.value),selected:textAnimation==item.key,
-                  onSelected:busy?null:(_)=>changeTimeline(()=>textAnimation=item.key)),
-              ]),
-              const Text('النص يُحفظ داخل الفيديو عند تطبيق التعديل. شكل الخط النهائي يعتمد على المتصفح.',
-                textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
-            ],
             Wrap(alignment:WrapAlignment.center,spacing:8,children:[
               FilledButton.icon(onPressed:busy||(!timelineDirty && timelineBase!=null)?null:()=>applyTimeline(),
-                icon:const Icon(Icons.movie_filter),label:const Text('حفظ تعديل الفيديو')),
+                icon:const Icon(Icons.movie_filter),label:Text(extraClips.isNotEmpty?'حفظ مونتاج AutoCut':'حفظ تعديل الفيديو')),
               OutlinedButton.icon(onPressed:busy||(!timelineDirty&&timelineBase==null)?null:restoreTimeline,
                 icon:const Icon(Icons.restore),label:const Text('إلغاء التعديل')),
             ]),
             const SizedBox(height:6),
-            FilledButton.icon(onPressed:busy||secondClip==null||audioFile==null?null:()=>applyTimeline(autoCut:true),
+            FilledButton.icon(onPressed:busy?null:openAutoCut,
               icon:const Icon(Icons.auto_awesome),label:const Text('AutoCut • مونتاج تلقائي')),
-            const Text('AutoCut: اختر مقطعين وصوتاً لإنشاء مونتاج حتى 8 ثوانٍ. يحاول مزامنة الانتقال مع إيقاع الموسيقى.',
+            const Text('AutoCut: اختر 2–5 مقاطع وموسيقى لإنشاء مونتاج حتى 8 ثوانٍ مع انتقالات قريبة من الإيقاع.',
               textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
             if(timelineDirty) const Text('طبّق التعديلات أو ألغها قبل الإرسال.',textAlign:TextAlign.center,style:TextStyle(color:_gold)),
-            const Text('مقطع أو مقطعان • مدة نهائية حتى دقيقة • يعمل محلياً على المتصفحات المدعومة.',
+            const Text('المونتاج العادي: مقطع أو مقطعان حتى دقيقة • AutoCut: 2–5 مقاطع حتى 8 ثوانٍ.',
               textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
           ],
           if (canVideo && kIsWeb) const Text('VIP Video Converter • تحويل تلقائي إلى MP4 على جهازك. اختر MOV أو MP4 حتى 50 MB؛ الناتج حتى 6 MB.',

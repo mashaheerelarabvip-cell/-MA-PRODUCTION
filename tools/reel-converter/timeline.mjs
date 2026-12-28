@@ -132,16 +132,47 @@ export function estimateCutBeat(pcm,min,max,preferred) {
   return clamp(at,min,max);
 }
 
-export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false,textStyle=null) {
+
+// Plan a cut on each beat-like energy peak while honoring source lengths.
+// Clip slots are bounded so there can never be three simultaneously active decoders.
+export function planAutoCut(clips,musicFrames,seconds,transition,pcm){
+  const shortest=Math.min(...clips.map(c=>c.frames));
+  if(shortest<FPS/2)fail('كل مقطع AutoCut يجب أن يكون نصف ثانية على الأقل.');
+  const overlap=transition==='none'?0:Math.max(0,Math.min(Math.round(seconds*FPS),Math.floor(shortest/3),Math.floor(musicFrames/(clips.length*3))));
+  const half=Math.floor(overlap/2),tail=overlap-half;
+  const caps=clips.map((c,i)=>c.frames-(i>0?half:0)-(i<clips.length-1?tail:0));
+  const minimum=Math.max(1,overlap+1);
+  const totalFrames=Math.min(musicFrames,caps.reduce((a,b)=>a+b,0));
+  if(totalFrames<Math.max(FPS*2,minimum*clips.length)||caps.some(c=>c<minimum))
+    fail('المقاطع أو الموسيقى قصيرة جداً. اختر مقاطع أطول أو انتقالاً أقصر.');
+  let boundary=0;
+  for(let i=0;i<clips.length;i++){
+    const remaining=clips.length-i-1;
+    const maxRest=caps.slice(i+1).reduce((a,b)=>a+b,0);
+    const lo=Math.max(boundary+minimum,totalFrames-maxRest);
+    const hi=Math.min(boundary+caps[i],totalFrames-minimum*remaining);
+    const next=remaining===0?totalFrames:clamp(Math.round(estimateCutBeat(pcm,lo/FPS,hi/FPS,(boundary+(totalFrames-boundary)/(remaining+1))/FPS)*FPS),lo,hi);
+    const head=i>0?half:0,end=i<clips.length-1?tail:0;
+    clips[i].offset=boundary-head;clips[i].frames=next-boundary+head+end;clips[i].duration=clips[i].frames/FPS;
+    boundary=next;
+  }
+  return {overlap,totalFrames};
+}
+
+export async function editReelTimeline(first,second,progress=()=>{},transition='fade',seconds=.6,sound='none',music=null,musicVolume=.3,autoCut=false,textStyle=null,extras=[]) {
   const text=parseTextStyle(textStyle);
+  if(!Array.isArray(extras)||extras.length>3||(!autoCut&&extras.length)||(!second&&extras.length))fail('AutoCut يدعم 2 إلى 5 مقاطع.');
   if(!TRANSITIONS.includes(transition)||!SOUNDS.includes(sound)||!Number.isFinite(seconds)||seconds<.3||seconds>1.5||!Number.isFinite(musicVolume)||musicVolume<0||musicVolume>1)fail('إعدادات الانتقال غير صالحة.');
   if(typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined')fail('هذا المتصفح لا يدعم تحرير الانتقالات. يمكنك نشر الفيديو الأصلي.');
   const inputs=[];
   let output;
   try {
     const a=await describe(first,inputs),b=second?await describe(second,inputs):null;
-    const overlap=transition==='none'?0:Math.max(1,Math.min(Math.round(seconds*FPS),Math.floor(a.frames/2),b?Math.floor(b.frames/2):Infinity));
-    let startB=a.frames-overlap,totalFrames=b?startB+b.frames:a.frames,total=totalFrames/FPS;
+    const clips=b?[a,b]:[a];
+    for(const raw of extras)clips.push(await describe(raw,inputs));
+    let overlap=transition==='none'?0:Math.max(1,Math.min(Math.round(seconds*FPS),Math.floor(a.frames/2),b?Math.floor(b.frames/2):Infinity));
+    a.offset=0;if(b)b.offset=a.frames-overlap;
+    let totalFrames=b?b.offset+b.frames:a.frames,total=totalFrames/FPS;
     let additional=null;
     if(music){
       if(!(music instanceof Uint8Array)||music.length<1||music.length>20*1024*1024)fail('اختر ملفاً صوتياً حتى 20 MB.');
@@ -150,25 +181,17 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
       if(!additional)fail('لم يتم العثور على صوت صالح في الملف.');
     }
     if(autoCut){
-      if(!b||!additional)fail('AutoCut يحتاج مقطعين وملف موسيقى.');
+      if(!b||!additional)fail('AutoCut يحتاج مقطعين على الأقل وملف موسيقى.');
       const mStart=Math.max(0,await additional.getFirstTimestamp());
       const mDuration=Math.min(8,Math.max(0,await additional.computeDuration()-mStart));
-      totalFrames=Math.min(Math.floor(mDuration*FPS),a.frames+b.frames-overlap);
-      if(totalFrames<FPS*2)fail('اختر موسيقى ومقاطع تكفي لمونتاج مدته ثانيتان على الأقل.');
-      const minA=Math.max(overlap+1,totalFrames-b.frames+overlap);
-      const maxA=Math.min(a.frames,totalFrames-1);
-      if(minA>maxA)fail('المقاطع قصيرة جداً للانتقال المحدد.');
+      if(mDuration<2)fail('اختر موسيقى مدتها ثانيتان على الأقل.');
       const pcm=new Float32Array(Math.round(mDuration*RATE)*2);
       await blendAudio(additional,mStart,mDuration,0,pcm,()=>1);
-      const half=Math.floor(overlap/2);
-      const beat=estimateCutBeat(pcm,(minA-half)/FPS,(maxA-half)/FPS,totalFrames/(2*FPS));
-      a.frames=clamp(Math.round(beat*FPS)+half,minA,maxA);
-      startB=a.frames-overlap;
-      b.frames=totalFrames-startB;
-      a.duration=a.frames/FPS;b.duration=b.frames/FPS;total=totalFrames/FPS;
+      const plan=planAutoCut(clips,Math.floor(mDuration*FPS),seconds,transition,pcm);
+      overlap=plan.overlap;totalFrames=plan.totalFrames;total=totalFrames/FPS;
     }
     if(total>MAX_DURATION)fail('الانتقالات تدعم مدة نهائية حتى دقيقة واحدة. اختر مقاطع أقصر.');
-    const hasAudio=!!(a.audio||b?.audio||additional||sound!=='none');
+    const hasAudio=!!(clips.some(c=>c.audio)||additional||sound!=='none');
     if(hasAudio&&!(await canEncodeAudio('aac')))registerAacEncoder();
     const vw=await a.video.getDisplayWidth(),vh=await a.video.getDisplayHeight(),scale=Math.min(1,720/Math.max(vw,vh));
     const w=Math.max(2,2*Math.floor(vw*scale/2)),h=Math.max(2,2*Math.floor(vh*scale/2));
@@ -185,40 +208,57 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
     await output.start();progress(.05);
     const iterator=c=>new CanvasSink(c.video,{width:w,height:h,fit:'contain',poolSize:2}).canvasesAtTimestamps(
       Array.from({length:c.frames},(_,i)=>c.start+Math.min(i/FPS, Math.max(0,(c.frames-1)/FPS))));
-    const ai=iterator(a),bi=b?iterator(b):null;
-    // Every renderer invocation uses monotonically increasing decoder timestamps.
+    const iterators=new Map();
+    // Iterate a decoder only while its clip is active. Even with 5 clips,
+    // at most two video decoders operate at a transition.
     try {
       for(let i=0;i<totalFrames;i++){
-        const aa=i<a.frames?(await ai.next()).value?.canvas:null;
-        const bb=bi&&i>=startB?(await bi.next()).value?.canvas:null;
-        if(i<a.frames&&!aa)fail('تعذر فك أحد إطارات الفيديو.');
-        if(b&&i>=startB&&!bb)fail('تعذر فك أحد إطارات الفيديو الثاني.');
-        if(b&&overlap>0&&i>=startB&&i<a.frames){
-          drawTransition(ctx,aa,bb,w,h,transition,(i-startB)/Math.max(1,overlap-1));
-        }else if(!b&&overlap>0&&i<overlap){
-          drawTransition(ctx,null,aa,w,h,transition,i/Math.max(1,overlap-1));
-        }else drawTransition(ctx,null,bb||aa,w,h,'none',1);
+        const active=[];
+        for(let j=0;j<clips.length;j++){
+          const c=clips[j];
+          if(i<c.offset)continue;
+          if(i>=c.offset+c.frames){
+            if(iterators.has(j)){await iterators.get(j).return();iterators.delete(j);}
+            continue;
+          }
+          if(!iterators.has(j))iterators.set(j,iterator(c));
+          const frame=(await iterators.get(j).next()).value?.canvas;
+          if(!frame)fail('تعذر فك أحد إطارات المقطع '+(j+1)+'.');
+          active.push({frame,clip:c});
+        }
+        if(active.length===2&&overlap>0){
+          drawTransition(ctx,active[0].frame,active[1].frame,w,h,transition,(i-active[1].clip.offset)/Math.max(1,overlap-1));
+        }else if(clips.length===1&&overlap>0&&i<overlap){
+          drawTransition(ctx,null,active[0]?.frame,w,h,transition,i/Math.max(1,overlap-1));
+        }else if(active.length===1)drawTransition(ctx,null,active[0].frame,w,h,'none',1);
+        else fail('تعذر ترتيب إطارات المونتاج.');
         renderText(i/FPS,total);
         await v.add(i/FPS,1/FPS);
         if(i%8===0)progress(.05+.65*i/totalFrames);
       }
-    } finally {await ai.return();if(bi)await bi.return();}
+    } finally {for(const it of iterators.values())await it.return();}
     v.close();progress(.70);
     if(audio){
-      const pcm=new Float32Array(Math.round(total*RATE)*2),fade=overlap/FPS,offset=startB/FPS;
+      const pcm=new Float32Array(Math.round(total*RATE)*2),fade=overlap/FPS;
       const originalGain=additional?1-musicVolume*.55:1;
-      await blendAudio(a.audio,a.start,a.duration,0,pcm,t=>originalGain*(b&&fade>0?clamp((a.duration-t)/fade):1));
-      if(b)await blendAudio(b.audio,b.start,b.duration,offset,pcm,t=>originalGain*(fade>0?clamp(t/fade):1));
+      for(let i=0;i<clips.length;i++){
+        const c=clips[i];
+        await blendAudio(c.audio,c.start,c.duration,c.offset/FPS,pcm,t=>originalGain*
+          (i>0&&fade>0?clamp(t/fade):1)*(i<clips.length-1&&fade>0?clamp((c.duration-t)/fade):1));
+      }
       if(additional){
         const st=Math.max(0,await additional.getFirstTimestamp());
         await blendAudio(additional,st,Math.min(total,Math.max(0,await additional.computeDuration()-st)),0,pcm,()=>musicVolume);
       }
       if(sound!=='none'){
-        const length=Math.max(.3,fade),at=b?offset:0;
-        const firstFrame=Math.round(at*RATE),count=Math.round(length*RATE);
-        for(let i=0;i<count&&2*(firstFrame+i)+1<pcm.length;i++){
-          const x=soundAt(sound,i/RATE,length,i),dst=2*(firstFrame+i);
-          pcm[dst]+=x;pcm[dst+1]+=x;
+        const points=clips.length>1?clips.slice(1).map(c=>c.offset/FPS):[0];
+        const length=Math.max(.3,fade),count=Math.round(length*RATE);
+        for(const at of points){
+          const firstFrame=Math.round(at*RATE);
+          for(let i=0;i<count&&2*(firstFrame+i)+1<pcm.length;i++){
+            const x=soundAt(sound,i/RATE,length,i),dst=2*(firstFrame+i);
+            pcm[dst]+=x;pcm[dst+1]+=x;
+          }
         }
       }
       // Limit rather than wrapping clipped audio. Chunking ensures backpressure.

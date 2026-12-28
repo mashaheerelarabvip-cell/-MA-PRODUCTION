@@ -22,20 +22,21 @@ if (typeof document !== 'undefined') {
       worker.onerror = () => finish({error: 'تعذر تشغيل محوّل الفيديو في هذا المتصفح.'});
       const transfers=[];
       for(const name of ['bytes','second','music']) if(message[name]) {message[name]=new Uint8Array(message[name]);transfers.push(message[name].buffer);}
+      if(Array.isArray(message.extras))message.extras=message.extras.map(bytes=>{const copy=new Uint8Array(bytes);transfers.push(copy.buffer);return copy;});
       worker.postMessage(message,transfers);
     } catch (_) {
       finish({error: 'تعذر تشغيل محوّل الفيديو في هذا المتصفح.'});
     }
   });
   window.vipConvertReelVideo = (bytes,onProgress,effect='none',strength=.7) => run({bytes,effect,strength},onProgress);
-  window.vipEditReelTimeline = (bytes,second,onProgress,transition,seconds,sound,music,musicVolume,autoCut=false,textStyle=null) => run({action:'timeline',bytes,second,transition,seconds,sound,music,musicVolume,autoCut,textStyle},onProgress,180000);
+  window.vipEditReelTimeline = (bytes,second,onProgress,transition,seconds,sound,music,musicVolume,autoCut=false,textStyle=null,extras=[]) => run({action:'timeline',bytes,second,transition,seconds,sound,music,musicVolume,autoCut,textStyle,extras},onProgress,180000);
 } else {
   self.onmessage = async ({data}) => {
     try {
       const input = data instanceof Uint8Array ? {bytes:data} : data;
       const report=progress=>self.postMessage({progress});
       const bytes = input.action==='timeline'
-        ? await editReelTimeline(input.bytes,input.second,report,input.transition,input.seconds,input.sound,input.music,input.musicVolume,input.autoCut,input.textStyle)
+        ? await editReelTimeline(input.bytes,input.second,report,input.transition,input.seconds,input.sound,input.music,input.musicVolume,input.autoCut,input.textStyle,input.extras)
         : await convertReelVideo(input.bytes,report,input.effect,input.strength);
       self.postMessage({bytes}, [bytes.buffer]);
     } catch (error) {
