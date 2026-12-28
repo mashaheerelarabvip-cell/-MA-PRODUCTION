@@ -35,6 +35,13 @@ const secondPath=fixture+'.second.mov',tonePath=fixture+'.sound.wav';
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=blue:s=240x320:r=15','-f','lavfi','-i','sine=frequency=660:sample_rate=44100','-t','2','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',secondPath]);
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=44100','-t','2','-c:a','pcm_s16le',tonePath]);
 const second=await readFile(secondPath),tone=await readFile(tonePath);
+const clipColors=['red','lime','yellow','magenta'];
+const colorClips={};
+for(const color of clipColors){
+  const path=fixture+'.'+color+'.mov';
+  execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c='+color+':s=240x320:r=15','-t','2','-c:v','libx264','-pix_fmt','yuv420p',path]);
+  colorClips[color]=await readFile(path);
+}
 const libraryIds=['dabke','oriental','electro','lofi'];
 const libraryMusic=Object.fromEntries(await Promise.all(libraryIds.map(async id=>[id,await readFile('assets/vip_music/'+id+'.mp3')])));
 const large = await readFile(largeFixture);
@@ -42,6 +49,7 @@ assert(large.length > MAX_OUTPUT);
 const server = createServer((req,res) => {
   if (req.url === '/converter.js') { res.setHeader('Content-Type','text/javascript'); res.end(bundle); }
   else if (req.url === '/fixture.mov') { res.end(mov); }
+  else if (req.url.startsWith('/color/')&&clipColors.includes(req.url.slice(7))) { res.end(colorClips[req.url.slice(7)]); }
   else if (req.url === '/second.mov') { res.end(second); }
   else if (req.url === '/tone.wav') { res.end(tone); }
   else if (req.url.startsWith('/music/')&&libraryIds.includes(req.url.slice(7))) { res.end(libraryMusic[req.url.slice(7)]); }
@@ -185,6 +193,32 @@ try {
   assert(autoLast.length>=3&&autoLast[2]>autoLast[0]+80&&autoLast[2]>autoLast[1]+80,'AutoCut last video missing');
   assert(audioPeak(autoPath,1,1)>100,'AutoCut music missing');
   console.log('Chrome: AutoCut trimmed two videos to eight seconds and mixed original MP3: PASS');
+  const multi=await page.evaluate(async()=>{
+    const clip=async url=>new Uint8Array(await(await fetch(url)).arrayBuffer());
+    const first=await clip('/color/red'),second=await clip('/second.mov');
+    const music=await clip('/music/dabke');
+    const extras=await Promise.all(['lime','yellow','magenta'].map(c=>clip('/color/'+c)));
+    let progress=0;
+    const invalid=await window.vipEditReelTimeline(first,second,()=>{},'fade',.3,'none',music,.7,true,null,[...extras,first]);
+    const out=await window.vipEditReelTimeline(first,second,p=>progress=p,'fade',.3,'none',music,.7,true,null,extras);
+    return out.error?out:{data:Array.from(out.bytes),progress,rejected:!!invalid.error};
+  });
+  assert(!multi.error,multi.error);assert.equal(multi.progress,1);assert(multi.rejected);
+  assert(multi.data.length<=MAX_OUTPUT);
+  const multiPath=fixture+'.five-clips.mp4';await writeFile(multiPath,Uint8Array.from(multi.data));
+  const multiProbe=probe(multiPath);
+  assert(Math.abs(Number(multiProbe.format.duration)-8)<.25);
+  assert(multiProbe.streams.some(s=>s.codec_name==='h264')&&multiProbe.streams.some(s=>s.codec_name==='aac'));
+  const pixels=execFileSync('ffmpeg',['-v','error','-i',multiPath,'-vf','fps=12,crop=2:2','-f','rawvideo','-pix_fmt','rgb24','-']);
+  const order=[];
+  for(let i=0;i+11<pixels.length;i+=12){
+    const [r,g,b]=pixels.subarray(i,i+3);
+    const color=r>150&&g<80&&b<80?'red':b>150&&g<80&&r<80?'blue':g>150&&r<80&&b<80?'lime':r>150&&g>150&&b<80?'yellow':r>150&&b>150&&g<80?'magenta':null;
+    if(color&&!order.includes(color))order.push(color);
+  }
+  assert.deepEqual(order,['red','blue','lime','yellow','magenta'],'Five clip order');
+  assert(audioPeak(multiPath,1,1)>100,'AutoCut music missing');
+  console.log('Chrome: five clips, correct order, music, limit and invalid count: PASS');
   // Export bilingual text into actual video frames, not an HTML overlay.
   const textOutput=await page.evaluate(async()=>{
     const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
