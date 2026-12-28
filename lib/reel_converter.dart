@@ -13,3 +13,7 @@ Future<Uint8List> prepareReelTimeline(Uint8List first, Uint8List? second,
     String sound = 'none', Uint8List? music, double musicVolume = .3, bool autoCut = false, String? textStyle, List<Uint8List> extras = const []}) async {
   throw StateError('محرّر الانتقالات متاح على نسخة الويب المدعومة.');
 }
+
+Future<Uint8List> prepareReelStill(Uint8List bytes, void Function(double) onProgress) async {
+  throw StateError('تحويل الصور إلى فيديو متاح على نسخة الويب المدعومة.');
+}

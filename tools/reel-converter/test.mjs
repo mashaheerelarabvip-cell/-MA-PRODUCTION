@@ -42,6 +42,9 @@ for(const color of clipColors){
   execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c='+color+':s=240x320:r=15','-t','2','-c:v','libx264','-pix_fmt','yuv420p',path]);
   colorClips[color]=await readFile(path);
 }
+const stillPath=fixture+'.still.png';
+execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=lime:s=240x320','-frames:v','1','-threads','1',stillPath]);
+const still=await readFile(stillPath);
 const libraryIds=['dabke','oriental','electro','lofi'];
 const libraryMusic=Object.fromEntries(await Promise.all(libraryIds.map(async id=>[id,await readFile('assets/vip_music/'+id+'.mp3')])));
 const large = await readFile(largeFixture);
@@ -50,6 +53,7 @@ const server = createServer((req,res) => {
   if (req.url === '/converter.js') { res.setHeader('Content-Type','text/javascript'); res.end(bundle); }
   else if (req.url === '/fixture.mov') { res.end(mov); }
   else if (req.url.startsWith('/color/')&&clipColors.includes(req.url.slice(7))) { res.end(colorClips[req.url.slice(7)]); }
+  else if (req.url === '/still.png') { res.end(still); }
   else if (req.url === '/second.mov') { res.end(second); }
   else if (req.url === '/tone.wav') { res.end(tone); }
   else if (req.url.startsWith('/music/')&&libraryIds.includes(req.url.slice(7))) { res.end(libraryMusic[req.url.slice(7)]); }
@@ -219,6 +223,31 @@ try {
   assert.deepEqual(order,['red','blue','lime','yellow','magenta'],'Five clip order');
   assert(audioPeak(multiPath,1,1)>100,'AutoCut music missing');
   console.log('Chrome: five clips, correct order, music, limit and invalid count: PASS');
+  const mixedPhotos=await page.evaluate(async()=>{
+    const clip=async url=>new Uint8Array(await(await fetch(url)).arrayBuffer());
+    const still=await window.vipStillToReelVideo(await clip('/still.png'),()=>{});
+    if(still.error)return still;
+    const first=await clip('/color/red'),second=await clip('/second.mov'),music=await clip('/music/dabke');
+    const output=await window.vipEditReelTimeline(first,still.bytes,()=>{},'fade',.3,'none',music,.7,true,null,[second]);
+    return output.error?output:{still:Array.from(still.bytes),data:Array.from(output.bytes)};
+  });
+  assert(!mixedPhotos.error,mixedPhotos.error);
+  assert(mixedPhotos.still.length<=MAX_OUTPUT&&mixedPhotos.data.length<=MAX_OUTPUT);
+  const stillMp4=fixture+'.still.mp4',photoPath=fixture+'.with-photo.mp4';
+  await writeFile(stillMp4,Uint8Array.from(mixedPhotos.still));
+  await writeFile(photoPath,Uint8Array.from(mixedPhotos.data));
+  assert(Math.abs(Number(probe(stillMp4).format.duration)-3)<.2);
+  const photoProbe=probe(photoPath);assert(photoProbe.streams.some(s=>s.codec_name==='h264')&&photoProbe.streams.some(s=>s.codec_name==='aac'));
+  const photoPixels=execFileSync('ffmpeg',['-v','error','-i',photoPath,'-vf','fps=12,crop=2:2','-f','rawvideo','-pix_fmt','rgb24','-']);
+  const photoOrder=[];
+  for(let i=0;i+11<photoPixels.length;i+=12){
+    const [r,g,b]=photoPixels.subarray(i,i+3);
+    const color=r>150&&g<80&&b<80?'red':b>150&&g<80&&r<80?'blue':g>150&&r<80&&b<80?'lime':null;
+    if(color&&!photoOrder.includes(color))photoOrder.push(color);
+  }
+  assert.deepEqual(photoOrder,['red','lime','blue']);
+  assert(audioPeak(photoPath,1,1)>100);
+  console.log('Chrome: mixed photo and video montage with audio: PASS');
   // Export bilingual text into actual video frames, not an HTML overlay.
   const textOutput=await page.evaluate(async()=>{
     const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());

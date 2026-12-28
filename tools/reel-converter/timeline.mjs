@@ -283,3 +283,36 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
     throw e;
   }finally{for(const input of inputs)input.dispose();}
 }
+
+
+// Convert a still into a silent, three-second MP4 so it can share the same
+// validated AutoCut timeline, without a server upload.
+export async function stillToReelVideo(bytes,progress=()=>{}){
+  if(!(bytes instanceof Uint8Array)||bytes.length<1||bytes.length>8*1024*1024)
+    fail('اختر صورة JPEG أو PNG أو WebP لا تتجاوز 8 MB.');
+  if(typeof createImageBitmap==='undefined'||typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined')
+    fail('هذا المتصفح لا يدعم تحويل الصور إلى فيديو.');
+  let bitmap,output;
+  try{
+    bitmap=await createImageBitmap(new Blob([bytes]));
+    if(!bitmap.width||!bitmap.height)fail('تعذر قراءة الصورة.');
+    const scale=Math.min(1,720/Math.max(bitmap.width,bitmap.height));
+    const w=Math.max(2,2*Math.floor(bitmap.width*scale/2)),h=Math.max(2,2*Math.floor(bitmap.height*scale/2));
+    const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext('2d',{alpha:false});
+    if(!ctx)fail('تعذر تجهيز الصورة.');
+    ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(bitmap,0,0,w,h);
+    const target=new BufferTarget();output=new Output({format:new Mp4OutputFormat(),target});
+    const video=new CanvasSource(canvas,{codec:'avc',quality:new Quality({bitrate:600000,bitrateMode:'constant'})});
+    output.addVideoTrack(video,{frameRate:FPS});await output.start();
+    for(let i=0;i<3*FPS;i++){
+      await video.add(i/FPS,1/FPS);if(i%8===0)progress(i/(3*FPS));
+    }
+    video.close();await output.finalize();
+    const result=new Uint8Array(target.buffer);
+    if(result.length<16||result.length>MAX_OUTPUT)fail('تعذر تجهيز الصورة ضمن حد 6 MB.');
+    progress(1);return result;
+  }catch(e){
+    if(output&&output.state!=='finalized'&&output.state!=='canceled'){try{await output.cancel();}catch(_){}}
+    throw e;
+  }finally{bitmap?.close();}
+}

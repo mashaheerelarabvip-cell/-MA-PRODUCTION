@@ -371,7 +371,7 @@ class _ReelComposerState extends State<_ReelComposer> {
     try {
       // Open the picker without a preceding asynchronous operation on iOS.
       final chosen=await files.openFiles(acceptedTypeGroups:const [
-        files.XTypeGroup(label:'MOV / MP4',extensions:['mp4','mov'],mimeTypes:['video/mp4','video/quicktime']),
+        files.XTypeGroup(label:'Photos / Videos',extensions:['mp4','mov','jpg','jpeg','png','webp'],mimeTypes:['video/mp4','video/quicktime','image/jpeg','image/png','image/webp']),
       ]);
       if(!mounted || chosen.isEmpty) return;
       if(chosen.length+previous.length>5) throw StateError('اختر حتى 5 مقاطع فقط.');
@@ -381,13 +381,16 @@ class _ReelComposerState extends State<_ReelComposer> {
         final file=chosen[i];
         if(!mounted) return;
         setState(() { note='جارٍ تجهيز المقطع ${i+1} من ${chosen.length}…'; progress=i/chosen.length; });
+        final isPhoto=RegExp(r'\.(jpg|jpeg|png|webp)$',caseSensitive:false).hasMatch(file.name);
+        final limit=(isPhoto?8:50)*1024*1024;
         final size=await file.length().timeout(const Duration(seconds:30));
-        if(size<1 || size>50*1024*1024) throw StateError('كل فيديو يجب ألا يتجاوز 50 MB.');
+        if(size<1 || size>limit) throw StateError(isPhoto?'الصورة حتى 8 MB.':'كل فيديو حتى 50 MB.');
         final bytes=await file.readAsBytes().timeout(const Duration(seconds:30));
-        if(bytes.isEmpty || bytes.length>50*1024*1024) throw StateError('حجم الفيديو غير صالح.');
-        final clip=await prepareReelVideo(bytes,(p){
-          if(mounted)setState(()=>progress=(i+p.clamp(0,1))/chosen.length);
-        });
+        if(bytes.isEmpty || bytes.length>limit) throw StateError('حجم الفيديو غير صالح.');
+        void report(double p){if(mounted)setState(()=>progress=(i+p.clamp(0,1))/chosen.length);}
+        final clip=isPhoto
+            ? await prepareReelStill(img.encodeJpg(prepareVipPhoto(bytes),quality:90),report)
+            : await prepareReelVideo(bytes,report);
         validateReelVideoBytes(clip);
         prepared.add(_AutoCutClip(clip,file.name));
       }
@@ -417,10 +420,10 @@ class _ReelComposerState extends State<_ReelComposer> {
           title:const Text('AutoCut • مونتاج تلقائي'),
           scrollable:true,
           content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            const Text('اختر 2–5 فيديوهات لتركيب مونتاج واحد حتى 8 ثوانٍ.'),
+            const Text('اختر 2–5 صور أو فيديوهات لتركيب مونتاج واحد حتى 8 ثوانٍ.'),
             const SizedBox(height:10),
-            FilledButton.icon(onPressed:()=>choose('batch'),icon:const Icon(Icons.video_library_outlined),label:const Text('اختيار عدة فيديوهات')),
-            if(items.isNotEmpty && items.length<5) OutlinedButton.icon(onPressed:()=>choose('append'),icon:const Icon(Icons.add),label:const Text('إضافة فيديوهات للقائمة')),
+            FilledButton.icon(onPressed:()=>choose('batch'),icon:const Icon(Icons.video_library_outlined),label:const Text('اختيار صور وفيديوهات')),
+            if(items.isNotEmpty && items.length<5) OutlinedButton.icon(onPressed:()=>choose('append'),icon:const Icon(Icons.add),label:const Text('إضافة صور أو فيديوهات للقائمة')),
             Text('المقاطع: ${items.length} / 5',style:const TextStyle(color:_gold)),
             for(var i=0;i<items.length;i++) ListTile(
               contentPadding:EdgeInsets.zero,dense:true,
@@ -644,7 +647,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             OutlinedButton.icon(onPressed:busy?null:openVideoEditor,icon:const Icon(Icons.movie_filter),
               label:const Text('Video Editor • محرّر الفيديو')),
             FilledButton.icon(onPressed:busy?null:openAutoCut,icon:const Icon(Icons.auto_awesome),
-              label:const Text('AutoCut • اختيار عدة فيديوهات')),
+              label:const Text('AutoCut • اختيار صور وفيديوهات')),
             if(autoCutItems.length>1) Text('${autoCutItems.length} مقاطع في القائمة',textAlign:TextAlign.center,style:const TextStyle(color:_gold)),
           ],
           if (video && data != null) ...[
@@ -795,7 +798,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             const SizedBox(height:6),
             FilledButton.icon(onPressed:busy?null:openAutoCut,
               icon:const Icon(Icons.auto_awesome),label:const Text('AutoCut • مونتاج تلقائي')),
-            const Text('AutoCut: اختر 2–5 مقاطع وموسيقى لإنشاء مونتاج حتى 8 ثوانٍ مع انتقالات قريبة من الإيقاع.',
+            const Text('AutoCut: اختر 2–5 صور أو فيديوهات وموسيقى لإنشاء مونتاج حتى 8 ثوانٍ مع انتقالات قريبة من الإيقاع.',
               textAlign:TextAlign.center,style:TextStyle(color:_gold,fontSize:12)),
             if(timelineDirty) const Text('طبّق التعديلات أو ألغها قبل الإرسال.',textAlign:TextAlign.center,style:TextStyle(color:_gold)),
             const Text('المونتاج العادي: مقطع أو مقطعان حتى دقيقة • AutoCut: 2–5 مقاطع حتى 8 ثوانٍ.',
