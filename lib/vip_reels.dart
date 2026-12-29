@@ -701,7 +701,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             OutlinedButton.icon(onPressed:busy?null:openVideoEditor,icon:const Icon(Icons.movie_filter),
               label:const Text('Video Editor • محرّر الفيديو')),
             OutlinedButton.icon(onPressed:busy?null:openManualEditor,icon:const Icon(Icons.content_cut),
-              label:const Text('قصّ وتعديل • سرعة وستيكرات')),
+              label:const Text('قصّ وتدوير مباشر • سرعة وستيكرات')),
             if(manualUndo!=null) TextButton.icon(onPressed:busy||timelineDirty?null:undoManualEditor,icon:const Icon(Icons.undo),label:const Text('استرجاع الفيديو قبل التعديل اليدوي')),
             FilledButton.icon(onPressed:busy?null:openAutoCut,icon:const Icon(Icons.auto_awesome),
               label:const Text('AutoCut • اختيار صور وفيديوهات')),
@@ -747,7 +747,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             Text('VIP Video Editor',key:videoEditorKey,textAlign:TextAlign.center,
               style:const TextStyle(color:_gold,fontSize:19,fontWeight:FontWeight.bold)),
             const SizedBox(height:6),
-            OutlinedButton.icon(onPressed:busy?null:openManualEditor,icon:const Icon(Icons.content_cut),label:const Text('فتح محرّر القص والسرعة والستيكرات')),
+            OutlinedButton.icon(onPressed:busy?null:openManualEditor,icon:const Icon(Icons.content_cut),label:const Text('فتح محرّر القص والتدوير والسرعة')),
             const Text('Text Style • أنواع الخطوط',textAlign:TextAlign.center,
               style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
               Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
