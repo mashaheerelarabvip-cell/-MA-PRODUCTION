@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'vip_pk_games.dart';
+import 'vip_solo_games.dart';
 
 const _gold=Color(0xffe5c477);
 const _modes={'vote':'PK • تحدّي الجمهور','xo':'XO • إكس أو','rps':'حجر ورقة مقص'};
@@ -29,6 +30,7 @@ class _PkAccess extends StatefulWidget{
 }
 class _PkAccessState extends State<_PkAccess>{
   final db=FirebaseFirestore.instance;
+  bool solo=true;
   late final access=db.collection('chatAccess').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
   late final sanction=db.collection('chatSanctions').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
   late final admin=db.collection('chatAdmins').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
@@ -42,11 +44,19 @@ class _PkAccessState extends State<_PkAccess>{
       if(!usable(s))return const Center(child:Text('بانتظار التحقق من صلاحياتك…'));
       final mode=s.data!.data()?['mode'];
       if(mode=='ban')return const Center(child:Text('لا يحق لهذا الحساب دخول الساحة.'));
-      return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:admin,builder:(context,m){
-        if(m.hasError)return const Center(child:Text('تعذّر التحقق من الصلاحيات.'));
-        if(!usable(m))return const Center(child:Text('بانتظار التحقق من الصلاحيات…'));
-        return _PkArena(key:ValueKey(widget.user.uid),user:widget.user,admin:m.data!.data()?['enabled']==true&&mode!='mute',muted:mode=='mute');
-      });
+      return Column(children:[
+        Padding(padding:const EdgeInsets.fromLTRB(12,12,12,4),child:Wrap(
+          alignment:WrapAlignment.center,spacing:10,runSpacing:6,children:[
+            ChoiceChip(label:const Text('🎮 ألعاب فردية مجانية'),selected:solo,onSelected:(_)=>setState(()=>solo=true)),
+            ChoiceChip(label:const Text('🏆 تحديات جماعية PK'),selected:!solo,onSelected:(_)=>setState(()=>solo=false)),
+          ],
+        )),
+        Expanded(child:solo?const VipSoloGames():StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:admin,builder:(context,m){
+          if(m.hasError)return const Center(child:Text('تعذّر التحقق من الصلاحيات.'));
+          if(!usable(m))return const Center(child:Text('بانتظار التحقق من الصلاحيات…'));
+          return _PkArena(key:ValueKey(widget.user.uid),user:widget.user,admin:m.data!.data()?['enabled']==true&&mode!='mute',muted:mode=='mute');
+        })),
+      ]);
     });
   });
 }
@@ -236,7 +246,7 @@ class _PkArenaState extends State<_PkArena>{
       seatCard(r.bName,r.mode=='xo'?'O':'B',r.bScore,r.mode=='vote')]),
     const SizedBox(height:14),
     if(r.waiting(now))...[
-      const Text('بانتظار متنافسين ثم بدء الجولة من الإدارة.',textAlign:TextAlign.center),
+      Text(r.a.isEmpty||r.b.isEmpty?'بانتظار لاعبَين: يلزم ملء المقعدين قبل تفعيل زر بدء الجولة.':'المقعدان ممتلئان. الإدارة تستطيع بدء الجولة الآن.',textAlign:TextAlign.center),
       if(r.participant(uid))OutlinedButton(onPressed:canWrite?()=>seat(r,false):null,child:const Text('مغادرة المقعد'))
       else if(r.a.isEmpty||r.b.isEmpty)FilledButton(onPressed:canWrite?()=>seat(r,true):null,child:const Text('انضم كمتنافس')),
       if(widget.admin)FilledButton.icon(onPressed:canWrite&&r.a.isNotEmpty&&r.b.isNotEmpty?()=>startRound(r):null,icon:const Icon(Icons.play_arrow),label:const Text('ابدأ الجولة')),
