@@ -18,6 +18,7 @@ import 'reel_video_validation.dart';
 import 'reel_photo_filters.dart';
 import 'reel_photo_editor.dart';
 import 'vip_artist_library.dart';
+import 'vip_manual_video_editor.dart';
 import 'reel_converter.dart' if (dart.library.html) 'reel_converter_web.dart';
 
 const _gold = Color(0xffe5c477);
@@ -242,7 +243,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   bool video = false, busy = false, consent = false;
   String note = '';
   String? videoFileName;
-  Uint8List? originalVideo;
+  Uint8List? originalVideo,manualUndo;
   String selectedEffect = 'gold', appliedEffect = 'none';
   double effectStrength = .7, appliedStrength = .7;
   static const videoEffects = <String,String>{'gold':'✨ نجوم ذهبية','diamond':'💎 ألماس 3D','crown':'👑 تاج ملكي','neon':'💫 هالات نيون'};
@@ -364,7 +365,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   void setAutoCutItems(List<_AutoCutClip> items) {
     if(items.isEmpty) return;
     if(!video) resetTimelineFields();
-    timelineBase=null; data=items.first.bytes; originalVideo=items.first.bytes;
+    timelineBase=null; data=items.first.bytes; originalVideo=items.first.bytes; manualUndo=null;
     video=true; videoFileName=items.first.name; photoSource=null;
     photoEdits=const VipPhotoEdits(); appliedEffect='none';
     secondClip=items.length>1?items[1].bytes:null;
@@ -410,6 +411,46 @@ class _ReelComposerState extends State<_ReelComposer> {
     finally { if(mounted)setState((){busy=false;progress=null;}); }
   }
   final videoEditorKey=GlobalKey();
+  Future<void> openManualEditor() async {
+    if(busy||!canVideo||!kIsWeb)return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if(!video||data==null)await pick(true);
+    if(!mounted||!video||data==null)return;
+    if(timelineDirty){
+      final message='احفظ تعديل المونتاج الحالي أو ألغِه قبل التعديل اليدوي.';
+      setState(()=>note=message);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
+      return;
+    }
+    final source=data!;
+    setState(()=>busy=true);
+    try{
+      await stopMusicPreview();
+      if(!mounted)return;
+      final edited=await Navigator.of(context).push<Uint8List>(MaterialPageRoute(builder:(_)=>VipManualVideoEditor(bytes:source)));
+      if(edited==null||!mounted)return;
+      validateReelVideoBytes(edited);
+      setState((){
+        manualUndo=source;resetTimelineFields();data=edited;originalVideo=edited;consent=false;
+        appliedEffect='none';selectedEffect='gold';effectStrength=.7;appliedStrength=.7;
+        note='تم حفظ القص والتعديل. يمكنك إضافة النص أو الموسيقى أو المؤثرات.';
+      });
+    }catch(e){if(mounted)setState(()=>note=_error(e));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> undoManualEditor() async {
+    final previous=manualUndo;
+    if(previous==null||busy||timelineDirty)return;
+    final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('العودة للفيديو قبل التعديل اليدوي؟'),
+      content:const Text('سيتم استرجاع النسخة السابقة وإلغاء التعديلات اللاحقة على هذه النسخة.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('استرجاع'))]));
+    if(accepted!=true||!mounted)return;
+    await stopMusicPreview();if(!mounted)return;
+    setState((){resetTimelineFields();data=previous;originalVideo=previous;manualUndo=null;appliedEffect='none';consent=false;
+      note='تم استرجاع النسخة السابقة.';});
+  }
   Future<void> openVideoEditor() async {
     if(busy || !canVideo || !kIsWeb)return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -561,7 +602,7 @@ class _ReelComposerState extends State<_ReelComposer> {
         return;
       }
       // Once a new file is chosen, never accidentally submit a previous attachment.
-      setState(() { resetTimelineFields(); data = null; video = false; consent = false; videoFileName = null; originalVideo = null; selectedEffect = 'gold'; appliedEffect = 'none'; effectStrength = .7; appliedStrength = .7; photoSource = null; photoEdits = const VipPhotoEdits(); note = 'جارٍ قراءة الملف…'; });
+      setState(() { resetTimelineFields(); data = null; video = false; consent = false; videoFileName = null; originalVideo = null; manualUndo=null; selectedEffect = 'gold'; appliedEffect = 'none'; effectStrength = .7; appliedStrength = .7; photoSource = null; photoEdits = const VipPhotoEdits(); note = 'جارٍ قراءة الملف…'; });
       final size = await file.length().timeout(const Duration(seconds: 30));
       if (isVideo) {
         if (kIsWeb) {
@@ -659,6 +700,9 @@ class _ReelComposerState extends State<_ReelComposer> {
             const SizedBox(height:8),
             OutlinedButton.icon(onPressed:busy?null:openVideoEditor,icon:const Icon(Icons.movie_filter),
               label:const Text('Video Editor • محرّر الفيديو')),
+            OutlinedButton.icon(onPressed:busy?null:openManualEditor,icon:const Icon(Icons.content_cut),
+              label:const Text('قصّ وتعديل • سرعة وستيكرات')),
+            if(manualUndo!=null) TextButton.icon(onPressed:busy||timelineDirty?null:undoManualEditor,icon:const Icon(Icons.undo),label:const Text('استرجاع الفيديو قبل التعديل اليدوي')),
             FilledButton.icon(onPressed:busy?null:openAutoCut,icon:const Icon(Icons.auto_awesome),
               label:const Text('AutoCut • اختيار صور وفيديوهات')),
             OutlinedButton.icon(onPressed:busy?null:openArtistLibrary,icon:const Icon(Icons.library_music_outlined),
@@ -703,6 +747,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             Text('VIP Video Editor',key:videoEditorKey,textAlign:TextAlign.center,
               style:const TextStyle(color:_gold,fontSize:19,fontWeight:FontWeight.bold)),
             const SizedBox(height:6),
+            OutlinedButton.icon(onPressed:busy?null:openManualEditor,icon:const Icon(Icons.content_cut),label:const Text('فتح محرّر القص والسرعة والستيكرات')),
             const Text('Text Style • أنواع الخطوط',textAlign:TextAlign.center,
               style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold)),
               Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
