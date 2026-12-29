@@ -54,7 +54,7 @@ class VipManualStickerPainter extends CustomPainter {
     if(sticker=='none')return;
     final size=math.min(bounds.width,bounds.height)*.18;
     if(size<=0)return;
-    final cy=bounds.height*(position=='top'?.22:position=='bottom'?.78:.5);
+    final cy=bounds.height*(position=='top' ? .22 : position=='bottom' ? .78 : .5);
     final offset=motion=='float'?math.sin(time*2*math.pi/1.7)*size*.22:0.0;
     final scale=motion=='pulse'?1+.18*math.sin(time*2*math.pi/.9):1.0;
     canvas.save();
