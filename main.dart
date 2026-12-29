@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 import 'news.dart';
 import 'vip_reels.dart';
+import 'vip_pk_page.dart';
 import 'live_audio_stub.dart' if (dart.library.html) 'live_audio_web.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -696,6 +697,15 @@ class _ShellState extends State<Shell> {
       const SizedBox(height: 12),
       action('دخول غرفة البث', () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const VipLivePilotPage()))),
+    ])),
+    _AuroraFrame(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Center(child: Icon(Icons.sports_esports_outlined, color: gold, size: 46)),
+      const SizedBox(height: 8),
+      Center(child: heading('VIP PK & GAMES')),
+      const Text('تحدّي الجمهور • XO • حجر ورقة مقص',textAlign: TextAlign.center),
+      const SizedBox(height: 10),
+      action('دخول ساحة PK والألعاب', () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const VipPkPage()))),
     ])),
     sectionTitle('VIP LIVE & TOURS', 'الحفلات والجولات الفنية'),
     panel(Column(children: [_stageMedallion(Icons.play_circle_outline, size: 80), heading('ليلة مع النجوم'),

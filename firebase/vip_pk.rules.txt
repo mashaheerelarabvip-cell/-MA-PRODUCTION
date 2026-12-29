@@ -1,0 +1,157 @@
+// VIP PK pilot. MERGE these helpers and match blocks inside the existing
+// match /databases/{database}/documents, before its closing brace.
+// Keep chat, live, Reels, existing grants and default-deny rules unchanged.
+// One active stage; verified, admitted members only. No currency or rewards.
+function pkSigned() {
+  return request.auth != null && request.auth.token.email_verified == true;
+}
+function pkEligible(uid, writing) {
+  let sanction = /databases/$(database)/documents/chatSanctions/$(uid);
+  return uid is string && uid.size() > 0 && uid.size() <= 128
+    && get(/databases/$(database)/documents/chatAccess/$(uid)).data.enabled == true
+    && (!exists(sanction) || (get(sanction).data.mode != 'ban'
+      && (!writing || get(sanction).data.mode != 'mute')));
+}
+function pkMember() { return pkSigned() && pkEligible(request.auth.uid,false); }
+function pkWrite() { return pkSigned() && pkEligible(request.auth.uid,true); }
+function pkAdmin() {
+  return pkWrite() && get(/databases/$(database)/documents/chatAdmins/$(request.auth.uid)).data.enabled == true;
+}
+function pkStagePath() { return /databases/$(database)/documents/vipPkArenaV1/stage; }
+function pkVotePath(session,uid) { return /databases/$(database)/documents/vipPkRoundsV1/$(session)/votes/$(uid); }
+function pkChoicePath(session,uid) { return /databases/$(database)/documents/vipPkRoundsV1/$(session)/choices/$(uid); }
+function pkStage() { return get(pkStagePath()).data; }
+function pkEmptyBoard() { return ['','','','','','','','','']; }
+function pkShape(d) {
+  return d.keys().hasAll(['session','mode','state','createdAt','startedAt','seconds','aUid','aName','bUid','bName','aScore','bScore','board','turn','lastMove','aReady','bReady'])
+    && d.keys().hasOnly(['session','mode','state','createdAt','startedAt','seconds','aUid','aName','bUid','bName','aScore','bScore','board','turn','lastMove','aReady','bReady'])
+    && d.session is string && d.session.matches('^[A-Za-z0-9]{20}$')
+    && d.mode in ['vote','xo','rps'] && d.state in ['waiting','running','cancelled']
+    && d.createdAt is timestamp && (d.startedAt == null || d.startedAt is timestamp)
+    && d.seconds is int && ((d.mode=='vote' && d.seconds==120) || (d.mode=='xo' && d.seconds==180) || (d.mode=='rps' && d.seconds==60))
+    && d.aUid is string && d.aUid.size()<=128 && d.bUid is string && d.bUid.size()<=128
+    && d.aName is string && d.aName.size()<=60 && d.bName is string && d.bName.size()<=60
+    && ((d.aUid=='' && d.aName=='') || (d.aUid!='' && d.aName.size()>0))
+    && ((d.bUid=='' && d.bName=='') || (d.bUid!='' && d.bName.size()>0))
+    && (d.aUid=='' || d.aUid!=d.bUid)
+    && d.aScore is int && d.aScore>=0 && d.bScore is int && d.bScore>=0 && d.aScore+d.bScore<=500
+    && d.board is list && d.board.size()==9 && d.board.hasOnly(['','X','O'])
+    && d.turn in ['X','O'] && d.lastMove is int && d.lastMove>=-1 && d.lastMove<=8
+    && d.aReady is bool && d.bReady is bool;
+}
+function pkWin(b,s) {
+  return (b[0]==s && b[1]==s && b[2]==s) || (b[3]==s && b[4]==s && b[5]==s)
+    || (b[6]==s && b[7]==s && b[8]==s) || (b[0]==s && b[3]==s && b[6]==s)
+    || (b[1]==s && b[4]==s && b[7]==s) || (b[2]==s && b[5]==s && b[8]==s)
+    || (b[0]==s && b[4]==s && b[8]==s) || (b[2]==s && b[4]==s && b[6]==s);
+}
+function pkComplete(d) {
+  return d.state=='running' && ((d.mode=='xo' && (pkWin(d.board,'X') || pkWin(d.board,'O') || !('' in d.board)))
+    || (d.mode=='rps' && d.aReady && d.bReady) || (d.mode=='vote' && d.aScore+d.bScore==500));
+}
+function pkWaiting(d) {
+  return d.state=='waiting' && request.time<d.createdAt+duration.value(300,'s');
+}
+function pkRunning(d) {
+  return d.state=='running' && d.startedAt is timestamp
+    && request.time<d.startedAt+duration.value(d.seconds,'s') && !pkComplete(d);
+}
+function pkPlayers(d) {
+  return d.aUid!='' && d.bUid!='' && pkEligible(d.aUid,true) && pkEligible(d.bUid,true);
+}
+function pkNew(d) {
+  return pkAdmin() && pkShape(d) && d.state=='waiting' && d.createdAt==request.time && d.startedAt==null
+    && d.aUid=='' && d.bUid=='' && d.aName=='' && d.bName==''
+    && d.aScore==0 && d.bScore==0 && d.board==pkEmptyBoard() && d.turn=='X' && d.lastMove==-1
+    && d.aReady==false && d.bReady==false;
+}
+function pkSeatChange(old,d) {
+  return pkWrite() && pkWaiting(old) && (
+    (d.diff(old).affectedKeys().hasOnly(['aUid','aName']) &&
+      ((old.aUid=='' && d.aUid==request.auth.uid && old.bUid!=request.auth.uid)
+        || (old.aUid==request.auth.uid && d.aUid=='' && d.aName=='')))
+    || (d.diff(old).affectedKeys().hasOnly(['bUid','bName']) &&
+      ((old.bUid=='' && d.bUid==request.auth.uid && old.aUid!=request.auth.uid)
+        || (old.bUid==request.auth.uid && d.bUid=='' && d.bName==''))));
+}
+function pkAdminState(old,d) {
+  return pkAdmin() && (
+    (pkWaiting(old) && d.diff(old).affectedKeys().hasOnly(['state','startedAt'])
+      && d.state=='running' && d.startedAt==request.time && pkPlayers(old))
+    || (old.state in ['waiting','running'] && d.diff(old).affectedKeys().hasOnly(['state']) && d.state=='cancelled'));
+}
+function pkVoteData(d) {
+  return d.keys().hasAll(['side','createdAt']) && d.keys().hasOnly(['side','createdAt'])
+    && d.side in ['a','b'] && d.createdAt==request.time;
+}
+function pkVoteDelta(old,d,side) {
+  return d.diff(old).affectedKeys().hasOnly(['aScore','bScore'])
+    && ((side=='a' && d.aScore==old.aScore+1 && d.bScore==old.bScore)
+      || (side=='b' && d.bScore==old.bScore+1 && d.aScore==old.aScore))
+    && d.aScore+d.bScore<=500;
+}
+function pkVoteStage(old,d) {
+  let vote=pkVotePath(old.session,request.auth.uid);
+  return old.mode=='vote' && pkRunning(old) && pkWrite() && !(request.auth.uid in [old.aUid,old.bUid])
+    && pkPlayers(old) && !exists(vote) && existsAfter(vote)
+    && pkVoteData(getAfter(vote).data) && pkVoteDelta(old,d,getAfter(vote).data.side);
+}
+function pkSameCells(old,d,m) {
+  return (m==0 || d.board[0]==old.board[0]) && (m==1 || d.board[1]==old.board[1])
+    && (m==2 || d.board[2]==old.board[2]) && (m==3 || d.board[3]==old.board[3])
+    && (m==4 || d.board[4]==old.board[4]) && (m==5 || d.board[5]==old.board[5])
+    && (m==6 || d.board[6]==old.board[6]) && (m==7 || d.board[7]==old.board[7])
+    && (m==8 || d.board[8]==old.board[8]);
+}
+function pkXO(old,d) {
+  let m=d.lastMove;
+  return old.mode=='xo' && pkRunning(old) && pkWrite()
+    && ((old.turn=='X' && request.auth.uid==old.aUid) || (old.turn=='O' && request.auth.uid==old.bUid))
+    && pkPlayers(old) && d.diff(old).affectedKeys().hasOnly(['board','turn','lastMove'])
+    && m>=0 && m<=8 && old.board[m]=='' && d.board[m]==old.turn && pkSameCells(old,d,m)
+    && ((old.turn=='X' && d.turn=='O') || (old.turn=='O' && d.turn=='X'));
+}
+function pkChoiceData(d) {
+  return d.keys().hasAll(['choice','createdAt']) && d.keys().hasOnly(['choice','createdAt'])
+    && d.choice in ['rock','paper','scissors'] && d.createdAt==request.time;
+}
+function pkReadyDelta(old,d,uid) {
+  return (uid==old.aUid && !old.aReady && d.aReady && d.diff(old).affectedKeys().hasOnly(['aReady']))
+    || (uid==old.bUid && !old.bReady && d.bReady && d.diff(old).affectedKeys().hasOnly(['bReady']));
+}
+function pkRPS(old,d) {
+  let c=pkChoicePath(old.session,request.auth.uid);
+  return old.mode=='rps' && pkRunning(old) && pkWrite() && pkPlayers(old)
+    && pkReadyDelta(old,d,request.auth.uid) && !exists(c) && existsAfter(c) && pkChoiceData(getAfter(c).data);
+}
+match /vipPkArenaV1/stage {
+  allow get: if pkMember();
+  allow list, delete: if false;
+  allow create: if pkNew(request.resource.data);
+  allow update: if pkShape(request.resource.data) && (
+    (request.resource.data.session != resource.data.session && pkNew(request.resource.data)
+      && (!pkWaiting(resource.data) && !pkRunning(resource.data)))
+    || (request.resource.data.session==resource.data.session && (
+      (resource.data.state=='waiting' && pkSeatChange(resource.data,request.resource.data))
+      || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['state']) && pkAdminState(resource.data,request.resource.data))
+      || (resource.data.mode=='vote' && pkVoteStage(resource.data,request.resource.data))
+      || (resource.data.mode=='xo' && pkXO(resource.data,request.resource.data))
+      || (resource.data.mode=='rps' && pkRPS(resource.data,request.resource.data)))));
+}
+match /vipPkRoundsV1/{session}/votes/{uid} {
+  allow get: if pkMember() && uid==request.auth.uid;
+  allow list, update, delete: if false;
+  allow create: if pkWrite() && uid==request.auth.uid && pkVoteData(request.resource.data)
+    && pkStage().session==session && pkStage().mode=='vote' && pkRunning(pkStage()) && pkPlayers(pkStage())
+    && !(uid in [pkStage().aUid,pkStage().bUid])
+    && pkVoteDelta(pkStage(),getAfter(pkStagePath()).data,request.resource.data.side);
+}
+match /vipPkRoundsV1/{session}/choices/{uid} {
+  allow get: if pkMember() && pkStage().session==session && pkStage().mode=='rps'
+    && uid in [pkStage().aUid,pkStage().bUid]
+    && (request.auth.uid==uid || (pkStage().aReady && pkStage().bReady));
+  allow list, update, delete: if false;
+  allow create: if pkWrite() && uid==request.auth.uid && pkChoiceData(request.resource.data)
+    && pkStage().session==session && pkStage().mode=='rps' && pkRunning(pkStage()) && pkPlayers(pkStage())
+    && pkReadyDelta(pkStage(),getAfter(pkStagePath()).data,uid);
+}
