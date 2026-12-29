@@ -704,10 +704,13 @@ class _ShellState extends State<Shell> {
       const Center(child: Icon(Icons.sports_esports_outlined, color: gold, size: 46)),
       const SizedBox(height: 8),
       Center(child: heading('VIP PK & GAMES')),
-      const Text('تحدّي الجمهور • XO • حجر ورقة مقص',textAlign: TextAlign.center),
+      const Text('ألعاب فردية مجانية • تحدّيات جماعية PK',textAlign: TextAlign.center),
       const SizedBox(height: 10),
-      action('دخول ساحة PK والألعاب', () => Navigator.of(context).push(
+      action('🎮 ألعاب فردية مجانية', () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const VipPkPage()))),
+      const SizedBox(height: 8),
+      action('🏆 تحديات PK الجماعية', () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const VipPkPage(initialSolo:false)))),
     ])),
     sectionTitle('VIP LIVE & TOURS', 'الحفلات والجولات الفنية'),
     panel(Column(children: [_stageMedallion(Icons.play_circle_outline, size: 80), heading('ليلة مع النجوم'),

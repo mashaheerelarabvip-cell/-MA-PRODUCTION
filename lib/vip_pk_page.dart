@@ -12,25 +12,27 @@ const _seconds={'vote':120,'xo':180,'rps':60};
 const _choices={'rock':'🪨 حجر','paper':'📄 ورقة','scissors':'✂️ مقص'};
 
 class VipPkPage extends StatelessWidget {
-  const VipPkPage({super.key});
+  final bool initialSolo;
+  const VipPkPage({super.key,this.initialSolo=true});
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('VIP PK & GAMES')),
     body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(context,auth){
       final u=auth.data;
       if(auth.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
       if(u==null||!u.emailVerified)return const Center(child:Text('سجّل الدخول وأكّد بريدك أولاً.'));
-      return _PkAccess(key:ValueKey(u.uid),user:u);
+      return _PkAccess(key:ValueKey(u.uid),user:u,initialSolo:initialSolo);
     }),
   );
 }
 class _PkAccess extends StatefulWidget{
   final User user;
-  const _PkAccess({super.key,required this.user});
+  final bool initialSolo;
+  const _PkAccess({super.key,required this.user,required this.initialSolo});
   @override State<_PkAccess> createState()=>_PkAccessState();
 }
 class _PkAccessState extends State<_PkAccess>{
   final db=FirebaseFirestore.instance;
-  bool solo=true;
+  late bool solo=widget.initialSolo;
   late final access=db.collection('chatAccess').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
   late final sanction=db.collection('chatSanctions').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
   late final admin=db.collection('chatAdmins').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
