@@ -24,7 +24,7 @@ Future<void>? _loading;
 
 Future<void> _load() async {
   final script = html.ScriptElement()
-    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v8.js').toString()
+    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v9.js').toString()
     ..async = true;
   final ready = Future.any<void>([
     script.onLoad.first.then<void>((_) {}),
@@ -113,4 +113,17 @@ Future<Uint8List> readArtistTrack(String owner,String id) async {
 Future<void> removeArtistTrack(String owner,String id) async {
   await _loadArtistLibrary();
   await _artistRemove(owner.toJS,id.toJS).toDart.timeout(const Duration(seconds:20));
+}
+
+@JS('vipManualEditVideo')
+external JSPromise<_ConversionResult> _manualEdit(JSUint8Array bytes, JSFunction onProgress, JSString options);
+Future<Uint8List> prepareManualReel(Uint8List bytes,Map<String,dynamic> options,void Function(double) onProgress) async {
+  try { await (_loading ??= _load()); }
+  catch (_) { _loading=null; throw StateError('تعذر تحميل محرّر الفيديو. حدّث الصفحة.'); }
+  final result=await _manualEdit(bytes.toJS,((JSNumber p){onProgress(p.toDartDouble);}).toJS,jsonEncode(options).toJS)
+    .toDart.timeout(const Duration(seconds:190));
+  if(result.error!=null)throw StateError(result.error!.toDart);
+  final data=result.bytes;
+  if(data==null)throw StateError('تعذر حفظ تعديل الفيديو.');
+  return data.toDart;
 }

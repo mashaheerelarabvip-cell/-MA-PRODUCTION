@@ -38,6 +38,9 @@ const second=await readFile(secondPath),tone=await readFile(tonePath);
 const offsetTonePath=fixture+'.offset.wav';
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','sine=frequency=880:sample_rate=48000','-t','4','-af','adelay=2000:all=1','-c:a','pcm_s16le',offsetTonePath]);
 const offsetTone=await readFile(offsetTonePath);
+const trimPath=fixture+'.trim.mov';
+execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=red:s=240x320:r=15:d=2','-f','lavfi','-i','color=c=blue:s=240x320:r=15:d=2','-f','lavfi','-i','sine=frequency=660:sample_rate=48000','-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[v]','-map','[v]','-map','2:a','-t','4','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',trimPath]);
+const trimFixture=await readFile(trimPath);
 const clipColors=['red','lime','yellow','magenta'];
 const colorClips={};
 for(const color of clipColors){
@@ -55,6 +58,7 @@ assert(large.length > MAX_OUTPUT);
 const server = createServer((req,res) => {
   if (req.url === '/converter.js') { res.setHeader('Content-Type','text/javascript'); res.end(bundle); }
   else if (req.url === '/fixture.mov') { res.end(mov); }
+  else if (req.url === '/trim.mov') { res.end(trimFixture); }
   else if (req.url.startsWith('/color/')&&clipColors.includes(req.url.slice(7))) { res.end(colorClips[req.url.slice(7)]); }
   else if (req.url === '/still.png') { res.end(still); }
   else if (req.url === '/second.mov') { res.end(second); }
@@ -161,6 +165,41 @@ try {
   },saved.track.id);
   assert.equal(remaining,0);
   console.log('Chrome: private local music library, persistence, reference validation, account isolation, delete and audio start offset: PASS');
+  const manual=await page.evaluate(async()=>{
+    const bytes=new Uint8Array(await(await fetch('/trim.mov')).arrayBuffer());
+    const settings={start:2.2,end:3.7,speed:1.5,rotation:90,zoom:1.3,mirror:true,volume:1,sticker:'star',position:'top',motion:'pulse'};
+    let progress=0;
+    const out=await window.vipManualEditVideo(bytes,p=>progress=p,JSON.stringify(settings));
+    const invalid=await window.vipManualEditVideo(bytes,()=>{},JSON.stringify({...settings,speed:8}));
+    const slow=await window.vipManualEditVideo(bytes,()=>{},JSON.stringify({...settings,start:.3,end:1.3,speed:.5,rotation:0,zoom:1,mirror:false,sticker:'none'}));
+    return {out:out.error?out:{data:Array.from(out.bytes)},slow:slow.error?slow:{data:Array.from(slow.bytes)},invalid:!!invalid.error,progress};
+  });
+  assert(!manual.out.error,manual.out.error);assert(!manual.slow.error,manual.slow.error);
+  assert.equal(manual.progress,1);assert(manual.invalid);
+  assert(manual.out.data.length<=MAX_OUTPUT&&manual.slow.data.length<=MAX_OUTPUT);
+  const fastPath=fixture+'.manual-fast.mp4',slowPath=fixture+'.manual-slow.mp4';
+  await writeFile(fastPath,Uint8Array.from(manual.out.data));await writeFile(slowPath,Uint8Array.from(manual.slow.data));
+  const fast=probe(fastPath),slow=probe(slowPath),fv=fast.streams.find(s=>s.codec_type==='video');
+  assert.equal(fv.width,320);assert.equal(fv.height,240);
+  assert(Math.abs(Number(fast.format.duration)-1)<.18);
+  assert(Math.abs(Number(slow.format.duration)-2)<.18);
+  assert(fast.streams.some(s=>s.codec_name==='aac')&&slow.streams.some(s=>s.codec_name==='aac'));
+  const getFrame=(path,at)=>execFileSync('ffmpeg',['-v','error','-ss',String(at),'-i',path,'-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','-'],{maxBuffer:1024*1024});
+  const frame=getFrame(fastPath,.2),frame2=getFrame(fastPath,.6);
+  const [r,g,b]=frame.subarray((120*320+160)*3,(120*320+160)*3+3);
+  assert(b>150&&b>r+80&&b>g+80,'Trim did not select blue second half');
+  const goldCount=pixels=>{let n=0;for(let i=0;i+2<pixels.length;i+=3){if(pixels[i]>180&&pixels[i+1]>130&&pixels[i+2]<120)n++;}return n;};
+  assert(goldCount(frame)>30,'Sticker missing in rendered video');
+  assert(Math.abs(goldCount(frame)-goldCount(frame2))>10,'Sticker motion not encoded');
+  const toneEnergy=(path,hz)=>{
+    const data=execFileSync('ffmpeg',['-v','error','-ss','0.2','-i',path,'-t','0.5','-vn','-f','s16le','-ac','1','-ar','48000','-'],{maxBuffer:1024*1024});
+    let re=0,im=0;for(let i=0;i+1<data.length;i+=2){const x=data.readInt16LE(i),a=2*Math.PI*hz*(i/2)/48000;re+=x*Math.cos(a);im+=x*Math.sin(a);}
+    return Math.hypot(re,im);
+  };
+  assert(audioPeak(fastPath,.2,.5)>500&&audioPeak(slowPath,.2,.5)>500,'Retimed original audio missing');
+  assert(toneEnergy(fastPath,990)>2*toneEnergy(fastPath,660),'Fast original audio not retimed');
+  assert(toneEnergy(slowPath,330)>2*toneEnergy(slowPath,660),'Slow original audio not retimed');
+  console.log('Chrome: manual trim, speed with synced audio, rotation, animated sticker, valid size and guards: PASS');
   for(const transition of ['fade','zoom','flash','spin','glitch','slide','blur']){
     const result=await page.evaluate(async(transition)=>{
       const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());

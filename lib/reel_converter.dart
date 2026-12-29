@@ -22,3 +22,7 @@ Future<List<Map<String,dynamic>>> listArtistTracks(String owner) async => throw 
 Future<void> saveArtistTrack(String owner,String artist,String title,String source,String mime,Uint8List bytes) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');
 Future<Uint8List> readArtistTrack(String owner,String id) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');
 Future<void> removeArtistTrack(String owner,String id) async => throw UnsupportedError('مكتبة الأغاني المحلية متاحة على الويب.');
+
+Future<Uint8List> prepareManualReel(Uint8List bytes,Map<String,dynamic> options,void Function(double) onProgress) async {
+  throw UnsupportedError('محرّر الفيديو اليدوي متاح على الويب المدعوم.');
+}

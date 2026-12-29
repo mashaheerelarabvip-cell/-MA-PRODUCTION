@@ -81,7 +81,7 @@ async function describe(bytes,inputs) {
   return {video,audio,start,frames,duration:frames/FPS};
 }
 
-async function blendAudio(track,start,duration,offset,pcm,gain) {
+async function blendAudio(track,start,duration,offset,pcm,gain,speed=1) {
   if(!track)return;
   if(!(await track.canDecode()))fail('تعذر قراءة الصوت الأصلي. جرّب ملفاً صوتياً مدعوماً.');
   const sink=new AudioSampleSink(track);
@@ -93,11 +93,11 @@ async function blendAudio(track,start,duration,offset,pcm,gain) {
       const left=new Float32Array(count),right=channels>1?new Float32Array(count):left;
       sample.copyTo(left,{planeIndex:0,format:'f32-planar'});
       if(channels>1)sample.copyTo(right,{planeIndex:1,format:'f32-planar'});
-      const at=sample.timestamp-start,first=Math.max(0,Math.round(at*RATE));
-      const last=Math.min(Math.round(duration*RATE),Math.round((at+count/rate)*RATE));
+      const at=sample.timestamp-start,first=Math.max(0,Math.round(at*RATE/speed));
+      const last=Math.min(Math.round(duration*RATE/speed),Math.round((at+count/rate)*RATE/speed));
       const base=Math.round(offset*RATE);
       for(let i=first;i<last;i++){
-        const pos=clamp((i/RATE-at)*rate,0,count-1),j=Math.floor(pos),k=Math.min(count-1,j+1),f=pos-j;
+        const pos=clamp((i/RATE*speed-at)*rate,0,count-1),j=Math.floor(pos),k=Math.min(count-1,j+1),f=pos-j;
         const dst=(base+i)*2;
         if(dst<0||dst+1>=pcm.length)continue;
         const g=gain(i/RATE);
@@ -318,4 +318,117 @@ export async function stillToReelVideo(bytes,progress=()=>{}){
     if(output&&output.state!=='finalized'&&output.state!=='canceled'){try{await output.cancel();}catch(_){}}
     throw e;
   }finally{bitmap?.close();}
+}
+
+
+// Manual edits are baked into MP4 frames/audio rather than saved as a UI-only preset.
+// The original clip remains intact until the user accepts the rendered result.
+const EDIT_SPEEDS=[.5,.75,1,1.25,1.5,2], EDIT_STICKERS=['none','star','heart','crown','sparkles'];
+function manualOptions(raw){
+  let o;try{o=typeof raw==='string'?JSON.parse(raw):raw;}catch{fail('إعدادات تعديل الفيديو غير صالحة.');}
+  if(!o||!Number.isFinite(o.start)||!Number.isFinite(o.end)||o.start<0||o.end<=o.start||
+    o.end-o.start>120.1||!EDIT_SPEEDS.includes(o.speed)||![0,90,180,270].includes(o.rotation)||
+    !Number.isFinite(o.zoom)||o.zoom<1||o.zoom>2||typeof o.mirror!=='boolean'||
+    !Number.isFinite(o.volume)||o.volume<0||o.volume>1||!EDIT_STICKERS.includes(o.sticker)||
+    !['top','center','bottom'].includes(o.position)||!['none','pulse','float'].includes(o.motion))
+    fail('إعدادات تعديل الفيديو غير صالحة.');
+  return o;
+}
+function drawStar(ctx,x,y,r,inner,points){
+  ctx.beginPath();
+  for(let i=0;i<points*2;i++){
+    const a=-Math.PI/2+i*Math.PI/points,rr=i%2?inner:r,px=x+Math.cos(a)*rr,py=y+Math.sin(a)*rr;
+    i===0?ctx.moveTo(px,py):ctx.lineTo(px,py);
+  }
+  ctx.closePath();ctx.fill();ctx.stroke();
+}
+function drawManualSticker(ctx,w,h,o,time){
+  if(o.sticker==='none')return;
+  const size=Math.min(w,h)*.18, cy=h*(o.position==='top'?.22:o.position==='bottom'?.78:.5);
+  const offset=o.motion==='float'?Math.sin(time*2*Math.PI/1.7)*size*.22:0;
+  const scale=o.motion==='pulse'?1+.18*Math.sin(time*2*Math.PI/.9):1;
+  ctx.save();ctx.translate(w/2,cy+offset);ctx.scale(size*scale,size*scale);
+  ctx.lineWidth=.035;ctx.strokeStyle='#fff1c4';ctx.shadowColor='rgba(0,0,0,.75)';ctx.shadowBlur=size*.14;
+  if(o.sticker==='heart'){
+    ctx.fillStyle='#ff3c78';ctx.beginPath();ctx.moveTo(0,.48);
+    ctx.bezierCurveTo(-.9,-.05,-.67,-.82,0,-.37);ctx.bezierCurveTo(.67,-.82,.9,-.05,0,.48);
+    ctx.closePath();ctx.fill();ctx.stroke();
+  }else if(o.sticker==='crown'){
+    ctx.fillStyle='#ffd45b';ctx.beginPath();ctx.moveTo(-.55,.25);ctx.lineTo(-.68,-.36);ctx.lineTo(-.23,-.05);
+    ctx.lineTo(0,-.53);ctx.lineTo(.23,-.05);ctx.lineTo(.68,-.36);ctx.lineTo(.55,.25);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillRect(-.55,.31,1.1,.12);
+  }else if(o.sticker==='sparkles'){
+    ctx.fillStyle='#ffe56d';drawStar(ctx,-.18,0,.50,.13,4);drawStar(ctx,.37,-.28,.27,.07,4);drawStar(ctx,.37,.33,.18,.05,4);
+  }else{
+    ctx.fillStyle='#ffc83d';drawStar(ctx,0,0,.57,.25,5);
+  }
+  ctx.restore();
+}
+export async function editManualVideo(first,raw,progress=()=>{}){
+  const o=manualOptions(raw);
+  if(typeof OffscreenCanvas==='undefined'||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined')
+    fail('هذا المتصفح لا يدعم محرّر الفيديو. حدّث المتصفح أو اختر جهازاً آخر.');
+  const inputs=[];let output;
+  try{
+    const c=await describe(first,inputs);
+    const sourceDuration=Math.max(0,await c.video.computeDuration()-c.start);
+    const end=Math.min(o.end,sourceDuration),length=end-o.start;
+    if(length<.24||o.end>sourceDuration+.4)fail('حدد جزءاً صالحاً من الفيديو.');
+    const frames=Math.max(1,Math.round(length/o.speed*FPS)),total=frames/FPS;
+    if(total<.12||total>MAX_DURATION)fail('اختر جزءاً يعطي فيديو نهائياً لا يتجاوز دقيقة واحدة.');
+    const vw=await c.video.getDisplayWidth(),vh=await c.video.getDisplayHeight(),scale=Math.min(1,720/Math.max(vw,vh));
+    const sw=Math.max(2,2*Math.floor(vw*scale/2)),sh=Math.max(2,2*Math.floor(vh*scale/2));
+    const quarter=o.rotation===90||o.rotation===270,w=quarter?sh:sw,h=quarter?sw:sh;
+    const hasAudio=!!c.audio;
+    if(hasAudio&&!(await canEncodeAudio('aac')))registerAacEncoder();
+    const bitrate=Math.min(2500000,Math.floor(MAX_OUTPUT*8*.68/total)-(hasAudio?128000:0));
+    if(bitrate<100000)fail('المدة طويلة بالنسبة إلى حد 6 MB.');
+    const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext('2d',{alpha:false});
+    if(!ctx)fail('تعذر تشغيل محرّر الفيديو.');
+    const target=new BufferTarget();output=new Output({format:new Mp4OutputFormat(),target});
+    const video=new CanvasSource(canvas,{codec:'avc',quality:new Quality({bitrate,bitrateMode:'constant'})});
+    output.addVideoTrack(video,{frameRate:FPS});
+    const audio=hasAudio?new AudioSampleSource({codec:'aac',quality:new Quality({bitrate:96000})}):null;
+    if(audio)output.addAudioTrack(audio);
+    await output.start();progress(.05);
+    const start=c.start+o.start;
+    const timestamps=Array.from({length:frames},(_,i)=>start+Math.min(i*o.speed/FPS,Math.max(0,length-.004)));
+    const iterator=new CanvasSink(c.video,{width:sw,height:sh,fit:'contain',poolSize:2}).canvasesAtTimestamps(timestamps);
+    try{
+      for(let i=0;i<frames;i++){
+        const frame=(await iterator.next()).value?.canvas;
+        if(!frame)fail('تعذر قراءة إطار الفيديو المختار.');
+        ctx.save();ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+        ctx.translate(w/2,h/2);ctx.rotate(o.rotation*Math.PI/180);ctx.scale(o.zoom*(o.mirror?-1:1),o.zoom);
+        ctx.drawImage(frame,-sw/2,-sh/2,sw,sh);ctx.restore();
+        drawManualSticker(ctx,w,h,o,i/FPS);
+        await video.add(i/FPS,1/FPS);
+        if(i%8===0)progress(.05+.65*i/frames);
+      }
+    }finally{await iterator.return();}
+    video.close();progress(.70);
+    if(audio){
+      const pcm=new Float32Array(Math.round(total*RATE)*2);
+      if(o.volume>0)await blendAudio(c.audio,start,length,0,pcm,()=>o.volume,o.speed);
+      for(let i=0;i<pcm.length;i+=RATE*2){
+        const block=pcm.subarray(i,Math.min(i+RATE*2,pcm.length));
+        for(let k=0;k<block.length;k++)block[k]=clamp(block[k],-1,1);
+        const sample=new AudioSample({data:block,format:'f32',numberOfChannels:2,sampleRate:RATE,timestamp:i/(RATE*2)});
+        try{await audio.add(sample);}finally{sample.close();}
+        progress(.78+.18*i/pcm.length);
+      }
+      audio.close();
+    }
+    await output.finalize();
+    const bytes=new Uint8Array(target.buffer);
+    if(bytes.length<16||bytes.length>MAX_OUTPUT)fail('الناتج أكبر من 6 MB. اختر جزءاً أقصر.');
+    const check=new Input({source:new BufferSource(bytes),formats:[MP4]});inputs.push(check);
+    const cv=await check.getPrimaryVideoTrack(),ca=await check.getPrimaryAudioTrack();
+    if(!cv||await cv.getCodec()!=='avc'||(hasAudio&&(!ca||await ca.getCodec()!=='aac'))||Math.abs(await check.computeDuration()-total)>.35)
+      fail('تعذر حفظ تعديل الفيديو والصوت.');
+    progress(1);return bytes;
+  }catch(e){
+    if(output&&output.state!=='finalized'&&output.state!=='canceled'){try{await output.cancel();}catch(_){}}
+    throw e;
+  }finally{for(const input of inputs)input.dispose();}
 }
