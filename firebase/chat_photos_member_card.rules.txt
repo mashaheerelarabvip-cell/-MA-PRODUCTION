@@ -1,0 +1,106 @@
+// Chat photo moderation V1. Insert within existing Firestore database match.
+// One pending photo per admitted member; no public media until atomic approval.
+function cpWriter() { return chatAllowed() && !sanctioned('mute'); }
+function cpMod() { return cpWriter() && admin(); }
+function cpReq(uid) { return /databases/$(database)/documents/chatPhotoRequestsV1/$(uid); }
+function cpMsg(id) { return /databases/$(database)/documents/chatMessages/$(id); }
+function cpMedia(id) { return /databases/$(database)/documents/chatMessages/$(id)/photo/image; }
+function cpId(id) { return id is string && id.matches('^[A-Za-z0-9]{20}$'); }
+function cpImage(s) { return s is string && s.size()>64 && s.size()<=240000 && s.matches('^/9j/.*'); }
+function cpEligible(uid) {
+  let access=/databases/$(database)/documents/chatAccess/$(uid);
+  let sanction=/databases/$(database)/documents/chatSanctions/$(uid);
+  return exists(access) && get(access).data.enabled==true && !exists(sanction);
+}
+function cpNew(d,uid) {
+  return cpWriter() && request.auth.uid==uid
+    && d.keys().hasAll(['uid','id','image','caption','state','createdAt','reviewedAt'])
+    && d.keys().hasOnly(['uid','id','image','caption','state','createdAt','reviewedAt'])
+    && d.uid==uid && cpId(d.id) && d.state=='pending'
+    && cpImage(d.image) && d.caption is string && d.caption.size()>0 && d.caption.size()<=300
+    && d.createdAt==request.time && d.reviewedAt==null
+    && !exists(cpMsg(d.id)) && !exists(cpMedia(d.id));
+}
+function cpPublicShape(d,p,id) {
+  return d.keys().hasAll(['uid','kind','text','hidden','createdAt'])
+    && d.keys().hasOnly(['uid','kind','text','hidden','createdAt'])
+    && p.id==id && p.state=='pending' && p.uid==d.uid
+    && d.kind=='photo' && d.text==p.caption && d.hidden==false && d.createdAt==request.time;
+}
+function cpMediaShape(d,p) {
+  return d.keys().hasAll(['image']) && d.keys().hasOnly(['image'])
+    && d.image==p.image && cpImage(d.image);
+}
+function cpApproval(p,d) {
+  return d.state=='approved' && d.image=='' && d.reviewedAt==request.time
+    && d.diff(p).affectedKeys().hasOnly(['state','image','reviewedAt']);
+}
+function cpPublish(p,uid) {
+  return cpEligible(uid) && !exists(cpMsg(p.id)) && !exists(cpMedia(p.id))
+    && existsAfter(cpMsg(p.id)) && existsAfter(cpMedia(p.id))
+    && cpPublicShape(getAfter(cpMsg(p.id)).data,p,p.id)
+    && cpMediaShape(getAfter(cpMedia(p.id)).data,p);
+}
+match /chatPhotoRequestsV1/{uid} {
+  allow get: if chatAllowed() && (request.auth.uid==uid || cpMod());
+  allow list: if cpMod() && request.query.limit<=10 && resource.data.state=='pending';
+  allow create: if cpNew(request.resource.data,uid);
+  allow update: if (resource.data.state!='pending' && cpNew(request.resource.data,uid))
+    || (resource.data.state=='pending' && (
+      (cpMod() && (cpApproval(resource.data,request.resource.data) && cpPublish(resource.data,uid)
+        || (request.resource.data.state=='rejected' && request.resource.data.image==''
+          && request.resource.data.reviewedAt==request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','image','reviewedAt']))))
+      || (chatAllowed() && request.auth.uid==uid && request.resource.data.state=='cancelled'
+        && request.resource.data.image=='' && request.resource.data.reviewedAt==request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','image','reviewedAt']))));
+  allow delete: if false;
+}
+// Additional, narrow create permission for photo messages; normal chat rules stay intact.
+function cpMessageCreate(d,id) {
+  let p=get(cpReq(d.uid)).data;
+  let next=getAfter(cpReq(d.uid)).data;
+  return cpMod() && cpId(id) && cpPublicShape(d,p,id)
+    && cpApproval(p,next) && !exists(cpMedia(id)) && existsAfter(cpMedia(id))
+    && cpMediaShape(getAfter(cpMedia(id)).data,p);
+}
+match /chatMessages/{id} {
+  allow create: if request.resource.data.get('kind','')=='photo'
+    && request.resource.data.uid is string && cpMessageCreate(request.resource.data,id);
+}
+function cpMediaCreate(d,id) {
+  let msg=getAfter(cpMsg(id)).data;
+  let p=get(cpReq(msg.uid)).data;
+  let next=getAfter(cpReq(msg.uid)).data;
+  return cpMod() && !exists(cpMsg(id)) && cpPublicShape(msg,p,id)
+    && cpApproval(p,next) && cpMediaShape(d,p);
+}
+match /chatMessages/{id}/photo/image {
+  allow get: if chatAllowed() && exists(cpMsg(id)) && get(cpMsg(id)).data.get('kind','')=='photo'
+    && (admin() || get(cpMsg(id)).data.hidden==false);
+  allow list, update: if false;
+  allow create: if cpMediaCreate(request.resource.data,id);
+  allow delete: if cpMod() && exists(cpMsg(id)) && get(cpMsg(id)).data.get('kind','')=='photo'
+    && !existsAfter(cpMsg(id));
+}
+
+
+// Member profiles V1: optional professional details, no email or phone fields.
+// Only admitted verified members may read a profile; only its owner may write it.
+match /vipMemberProfilesV1/{uid} {
+  allow get: if chatAllowed()
+    && exists(/databases/$(database)/documents/chatAccess/$(uid))
+    && get(/databases/$(database)/documents/chatAccess/$(uid)).data.enabled==true
+    && (!exists(/databases/$(database)/documents/chatSanctions/$(uid))
+      || get(/databases/$(database)/documents/chatSanctions/$(uid)).data.mode!='ban');
+  allow list, delete: if false;
+  allow create, update: if chatAllowed() && request.auth.uid==uid
+    && request.resource.data.keys().hasAll(['profession','bio','region','updatedAt'])
+    && request.resource.data.keys().hasOnly(['profession','bio','region','updatedAt'])
+    && request.resource.data.profession is string
+    && request.resource.data.profession in ['', 'موسيقيون','ممثلون','رجال وسيدات الأعمال','ستاند أب كوميدي','موزعون موسيقيون','شعراء وملحنون','محاسبون','مهندسو الصوت','تجميل','مطاعم وصالات','رعاة وإعلانات','بنوك','مراكز خيرية','تأجير سيارات ومرافقة','تجار الذهب','بناء ومشاريع','صوتيات واستديوهات','مصورون وإعلاميون','خبراء سوشيال ميديا','ديكور','إضاءة وكليبات','برامج وموظفو التلفزيون','دراما وسينما وتلفزيون','أخرى']
+    && request.resource.data.bio is string && request.resource.data.bio.size()<=500
+    && request.resource.data.region is string && request.resource.data.region.size()<=80
+    && request.resource.data.updatedAt==request.time;
+}
+

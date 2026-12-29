@@ -7,8 +7,9 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'dart:typed_data';
 import 'package:record/record.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:image/image.dart' as img;
+import 'vip_photo_editor.dart';
+import 'vip_chat_photos.dart';
+import 'vip_member_page.dart';
 import 'news.dart';
 import 'vip_reels.dart';
 import 'vip_pk_page.dart';
@@ -131,7 +132,8 @@ class VIP extends StatelessWidget {
           surface: Color(0xff1b090e),
         ),
       ),
-      home: const Shell(),
+      home: vipMemberLinkUid(Uri.base)==null ? const Shell() :
+        VipMemberLinkGate(uid:vipMemberLinkUid(Uri.base)!,loginBuilder:(_)=>const AccountPage(),homeBuilder:(_)=>const Shell()),
     );
   }
 }
@@ -1347,6 +1349,8 @@ class _MemberProfileState extends State<MemberProfile> {
             const Text('الملف الشخصي', style: TextStyle(color: gold, fontSize: 22)),
             Text(name),
             ChatProfileEditor(uid: widget.user.uid, initialName: name),
+            FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipMemberPage(uid:widget.user.uid))),
+              icon:const Icon(Icons.badge_outlined),label:const Text('بطاقة عضويتي • QR')),
             Text('نوع العضوية: $label'),
             Text(data['verified'] == true ? 'الملف موثق' : 'الملف غير موثق'),
             TextButton(onPressed: saving ? null : () => editName(name), child: const Text('تعديل اسم العرض')),
@@ -1459,10 +1463,11 @@ class _VipChatState extends State<VipChat> {
       const ListTile(title:Text('البلوك الشخصي')),
       StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:blocks(u).snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text('عضو محجوب ${d.id.length > 6 ? d.id.substring(0,6) : d.id}'),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('فك البلوك')))])),
       if(admin) ...[
+        VipChatPhotoReviewList(identity:(uid)=>ChatIdentity(uid:uid)),
         const ListTile(title:Text('الحظر والكتم')),
         StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collection('chatSanctions').snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text(d.data()['mode']=='ban'?'محظور':'مكتوم'),subtitle:Text(d.id),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('إلغاء العقوبة')))])),
         const ListTile(title:Text('البلاغات')),
-        StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collectionGroup('reports').limit(50).snapshots(),builder:(c,s)=>Column(children:[if(s.hasError) const Text('تعذر تحميل البلاغات'),for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:const Text('بلاغ عن رسالة'),subtitle:Text(d.reference.parent.parent?.id ?? ''),onTap:()=>run(() async { final id=d.reference.parent.parent!.id; final msg=await db.collection('chatMessages').doc(id).get(); if(!mounted)return; await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('مراجعة البلاغ'),content:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg.data()?['text'] as String? ?? 'الرسالة غير متاحة'),if(msg.data()?['kind']=='voice') TextButton(onPressed:()=>playVoice(id),child:const Text('استماع للتسجيل'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))])); }))]))
+        StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collectionGroup('reports').limit(50).snapshots(),builder:(c,s)=>Column(children:[if(s.hasError) const Text('تعذر تحميل البلاغات'),for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:const Text('بلاغ عن رسالة'),subtitle:Text(d.reference.parent.parent?.id ?? ''),onTap:()=>run(() async { final id=d.reference.parent.parent!.id; final msg=await db.collection('chatMessages').doc(id).get(); if(!mounted)return; await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('مراجعة البلاغ'),content:Column(mainAxisSize:MainAxisSize.min,children:[Text(msg.data()?['text'] as String? ?? 'الرسالة غير متاحة'),if(msg.data()?['kind']=='voice') TextButton(onPressed:()=>playVoice(id),child:const Text('استماع للتسجيل')),if(msg.data()?['kind']=='photo') VipChatPhotoImage(messageId:id)]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('إغلاق'))])); }))]))
       ]
     ]))));
   }
@@ -1497,7 +1502,7 @@ class _VipChatState extends State<VipChat> {
           }
         }
         return Column(children:[StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatMeta').doc('pin').snapshots(),builder:(c,p){final id=p.data?.data()?['messageId']; if(p.hasError || id is! String)return const SizedBox.shrink(); return ListTile(leading:const Icon(Icons.push_pin,color:gold),title:referencedMessage(id,blocked,'مثبتة'),trailing:admin?IconButton(onPressed:()=>run(()=>db.collection('chatMeta').doc('pin').delete()),icon:const Icon(Icons.close)):null);}),Expanded(child:ListView.builder(reverse:true,itemCount:docs.length,itemBuilder:(c,i){final d=docs[i];final a=d.data();final uid=a['uid'] as String;final mine=uid==u.uid;final hidden=a['hidden']==true;
-          return Align(alignment:mine?AlignmentDirectional.centerEnd:AlignmentDirectional.centerStart,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.88),child:Card(elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22)),color:palettes[chatTheme][mine?2:1],child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),if(a['kind']=='voice') ...[Text(hidden?'[مخفية] رسالة صوتية':'رسالة صوتية'),TextButton.icon(onPressed:()=>playVoice(d.id),icon:const Icon(Icons.play_arrow),label:const Text('استماع')),TextButton(onPressed:()=>player.stop(),child:const Text('إيقاف'))] else stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
+          return Align(alignment:mine?AlignmentDirectional.centerEnd:AlignmentDirectional.centerStart,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.88),child:Card(elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22)),color:palettes[chatTheme][mine?2:1],child:ListTile(title:ChatIdentity(uid: uid, mine: mine),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(a['replyTo'] is String) referencedMessage(a['replyTo'] as String,blocked,'رد على'),if(a['kind']=='voice') ...[Text(hidden?'[مخفية] رسالة صوتية':'رسالة صوتية'),TextButton.icon(onPressed:()=>playVoice(d.id),icon:const Icon(Icons.play_arrow),label:const Text('استماع')),TextButton(onPressed:()=>player.stop(),child:const Text('إيقاف'))] else if(a['kind']=='photo') ...[Text(hidden?'[مخفية] صورة':a['text'] as String),VipChatPhotoImage(messageId:d.id)] else stickerBody(a['text'] as String,hidden),Text(messageTime(a['createdAt']),style:const TextStyle(fontSize:11)),if(!hidden) reactions(d.id)]),trailing:PopupMenuButton<String>(onSelected:(v) async {
             if(v=='copy') { await Clipboard.setData(ClipboardData(text:a['text'] as String)); notice('تم النسخ'); }
             if(v=='reply') setState(()=>replyId=d.id);
             if(v=='pin') await run(()=>db.collection('chatMeta').doc('pin').set({'messageId':d.id}));
@@ -1507,13 +1512,14 @@ class _VipChatState extends State<VipChat> {
             if(v=='private') await requestPrivateRoom(context,u,uid);
             if(v=='block') await run(()=>blocks(u).doc(uid).set({'blocked':true}));
             if(v=='hide') await run(()=>d.reference.update({'hidden':!hidden}));
-            if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(() async {final batch=db.batch(); if(a['kind']=='voice')batch.delete(d.reference.collection('voice').doc('audio'));batch.delete(d.reference);await batch.commit();});
+            if(v=='delete' && await confirm('حذف الرسالة نهائياً؟')) await run(() async {final batch=db.batch(); if(a['kind']=='voice')batch.delete(d.reference.collection('voice').doc('audio'));if(a['kind']=='photo')batch.delete(d.reference.collection('photo').doc('image'));batch.delete(d.reference);await batch.commit();});
             if((v=='ban'||v=='mute') && await confirm('تأكيد العقوبة؟')) await run(()=>db.collection('chatSanctions').doc(uid).set({'mode':v}));
           },itemBuilder:(_)=>[const PopupMenuItem(value:'copy',child:Text('نسخ')),if(!hidden && !muted)...[const PopupMenuItem(value:'reply',child:Text('رد')),for(final e in ['❤️','👍','😂','👏']) PopupMenuItem(value:'react:$e',child:Text(e)),const PopupMenuItem(value:'unreact',child:Text('إزالة التفاعل'))],if(admin && !hidden) const PopupMenuItem(value:'pin',child:Text('تثبيت')),if(!mine) ...[if(!hidden && !muted) const PopupMenuItem(value:'private',child:Text('طلب محادثة خاصة')),const PopupMenuItem(value:'report',child:Text('إبلاغ')),const PopupMenuItem(value:'block',child:Text('بلوك شخصي'))],if(admin)...[PopupMenuItem(value:'hide',child:Text(hidden?'إظهار للجميع':'إخفاء عن الجميع')),const PopupMenuItem(value:'delete',child:Text('حذف للجميع')),if(!mine)...[const PopupMenuItem(value:'ban',child:Text('حظر العضو')),const PopupMenuItem(value:'mute',child:Text('كتم العضو'))]]])))));
         }))]);
       });
     })),
     if(muted) const Text('تم إيقاف إرسال الرسائل') else ...[
+      VipChatPhotoControls(uid:u.uid,disabled:busy),
       if(replyId!=null) ListTile(title:const Text('الرد على رسالة محددة'),trailing:IconButton(onPressed:()=>setState(()=>replyId=null),icon:const Icon(Icons.close))),
       Wrap(children:['😀','❤️','👏','😂','🌹','🎵','👍'].map((e)=>TextButton(onPressed:(){if(text.text.length+e.length<=500)text.text+=e;},child:Text(e))).toList()),
       SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),IconButton(onPressed:busy?null:()=>voicePicker(u),icon:const Icon(Icons.mic,color:gold),tooltip:'تسجيل صوتي'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
@@ -2037,9 +2043,10 @@ class ChatIdentity extends StatelessWidget {
   @override Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(
     stream: chatProfile(uid).snapshots(), builder: (context, snapshot) {
       final data = snapshot.hasError ? null : snapshot.data?.data();
-      return Row(children: [profileAvatar(data?['photo']), const SizedBox(width: 8),
+      return InkWell(onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipMemberPage(uid:uid))),
+        child:Row(children: [profileAvatar(data?['photo']), const SizedBox(width: 8),
         Expanded(child: Text((data?['name'] as String? ?? 'عضو'),
-          style: const TextStyle(color: gold), overflow: TextOverflow.ellipsis))]);
+          style: const TextStyle(color: gold), overflow: TextOverflow.ellipsis))]));
     });
 }
 
@@ -2058,7 +2065,7 @@ class _ChatProfileEditorState extends State<ChatProfileEditor> {
     if (busy) return;
     setState(() { busy = true; status = ''; });
     try {
-      var name = data?['name'] as String? ?? 'عضو';
+      var name = data?['name'] as String? ?? (widget.initialName.trim().isEmpty||widget.initialName.length>80?'عضو':widget.initialName.trim());
       var photo = data?['photo'] as String? ?? '';
       if (action == 'name') {
         var draft = name;
@@ -2075,16 +2082,16 @@ class _ChatProfileEditorState extends State<ChatProfileEditor> {
           actions: [TextButton(onPressed: () => Navigator.pop(c,false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(c,true), child: const Text('متابعة'))]));
         if (consent != true) return;
-        final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 512, maxHeight: 512);
-        if (file == null) return;
-        if (await file.length() > 5000000) throw Exception('size');
-        final decoded = img.decodeImage(await file.readAsBytes());
-        if (decoded == null) throw Exception('image');
-        final resized = img.copyResizeCropSquare(decoded, size: 128);
-        final clean = img.Image(width: 128, height: 128);
-        img.compositeImage(clean, resized);
-        photo = base64Encode(img.encodeJpg(clean, quality: 65));
-        if (photo.length > 40000) throw Exception('size');
+        final decoded=await pickVipPhoto();
+        if(!mounted||decoded==null)return;
+        final result=await editVipAvatar(context,decoded);
+        if(result==null)return;
+        photo=result;
+      } else if(action=='editPhoto') {
+        if(photo.isEmpty||!mounted)return;
+        final result=await editVipAvatar(context,decodeVipPhoto(base64Decode(photo)));
+        if(result==null)return;
+        photo=result;
       } else if (action == 'remove') { photo = ''; }
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.uid) return;
       await save(name, photo);
@@ -2101,7 +2108,8 @@ class _ChatProfileEditorState extends State<ChatProfileEditor> {
       return Column(children: [const Text('ملف الشات المغلق'), profileAvatar(data?['photo']),
         Text(data?['name'] as String? ?? 'لم يتم إعداد اسم الشات'),
         Wrap(children: [TextButton(onPressed: busy ? null : () => edit(data,'name'), child: const Text('اسم الشات')),
-          TextButton(onPressed: busy ? null : () => edit(data,'photo'), child: const Text('اختيار صورة رمزية')),
+          TextButton(onPressed: busy ? null : () => edit(data,'photo'), child: const Text('اختيار صورة شخصية')),
+          if((data?['photo'] as String? ?? '').isNotEmpty)TextButton(onPressed:busy?null:()=>edit(data,'editPhoto'),child:const Text('تعديل الصورة الحالية')),
           TextButton(onPressed: busy ? null : () => edit(data,'remove'), child: const Text('حذف الصورة'))]),
         if (busy) const LinearProgressIndicator(), Text(status)]);
     });
