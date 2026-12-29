@@ -24,7 +24,7 @@ Future<void>? _loading;
 
 Future<void> _load() async {
   final script = html.ScriptElement()
-    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v10.js').toString()
+    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v11.js').toString()
     ..async = true;
   final ready = Future.any<void>([
     script.onLoad.first.then<void>((_) {}),
@@ -126,4 +126,13 @@ Future<Uint8List> prepareManualReel(Uint8List bytes,Map<String,dynamic> options,
   final data=result.bytes;
   if(data==null)throw StateError('تعذر حفظ تعديل الفيديو.');
   return data.toDart;
+}
+
+@JS('vipSetPreviewPlaybackRate')
+external JSNumber _setNativePreviewRate(JSString url,JSNumber rate);
+Future<bool> applyNativePreviewSpeed(String url,double rate) async {
+  try{
+    await (_loading ??= _load());
+  }catch(_){_loading=null;return false;}
+  try{return (_setNativePreviewRate(url.toJS,rate.toJS).toDartDouble-rate).abs()<.01;}catch(_){return false;}
 }

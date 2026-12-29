@@ -22,12 +22,12 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
   Uint8List? result;
   double duration=0,start=0,end=0,speed=1,zoom=1,volume=1;
   int rotation=0;
-  bool mirror=false,loading=true,rendering=false;
+  bool mirror=false,loading=true,rendering=false,speedUpdating=false;
   String sticker='none',position='top',motion='pulse',note='';
   double progress=0;
   bool trimStartHandle=true;
   double dragStart=0,dragEnd=0;
-  bool get busy=>loading||rendering;
+  bool get busy=>loading||rendering||speedUpdating;
   double get finalDuration=>(end-start)/speed;
   bool get valid=>duration>=.24&&end-start>=.24&&end-start<=120&&finalDuration>=.12&&finalDuration<=60.01;
   VideoPlayerController? get active=>editedPreview?.controller??original?.controller;
@@ -95,17 +95,69 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
     edit((){start=next.start;end=next.end;});
     unawaited(seekTrim(begin));
   }
+  Future<void> selectSpeed(double value) async {
+    final source=original;
+    if(busy||source==null)return;
+    final old=editedPreview;
+    setState((){speed=value;editedPreview=null;result=null;note='';});
+    if(old!=null){
+      unawaited(old.controller.pause().catchError((_){ }));
+      releaseOldAfterFrame(old);
+    }
+    // Start the chosen segment immediately instead of silently pausing the preview.
+    await playSelectedSpeed(restart:true);
+  }
+  Future<void> playSelectedSpeed({required bool restart}) async {
+    final source=original;if(source==null||busy)return;
+    final p=source.controller;
+    final rate=speed;
+    setState((){speedUpdating=true;note='جارٍ تشغيل المعاينة بسرعة ${rate}×';});
+    bool needsActualPreview=false;
+    try{
+      final at=p.value.position.inMilliseconds/1000;
+      if(restart||at<start||at>=end-.08){
+        await p.pause();
+        await p.seekTo(Duration(milliseconds:(start*1000).round()));
+      }
+      if(!mounted)return;
+      try{await p.setVolume(volume);}catch(_){}
+      // On iOS the underlying element can reset playbackRate when play begins.
+      // Apply it after play, and verify the actual browser player.
+      await p.play();
+      var applied=await source.applyPreviewSpeed(rate);
+      if(!mounted)return;
+      if(applied&&p.value.isPlaying){
+        await Future<void>.delayed(const Duration(milliseconds:150));
+        if(!mounted)return;
+        applied=await source.applyPreviewSpeed(rate);
+        if(!mounted)return;
+      }
+      if(!applied&&(rate!=1||restart)){
+        needsActualPreview=true;
+        try{await p.pause();}catch(_){}
+        setState(()=>note='تعذّر تأكيد سرعة المتصفح؛ جارٍ تجهيز معاينة MP4 بالسرعة المطلوبة.');
+      }else{
+        setState(()=>note='معاينة بسرعة ${rate}× • المدة النهائية ${clock(finalDuration)}');
+      }
+    }catch(_){
+      if(mounted){
+        needsActualPreview=rate!=1||restart;
+        setState(()=>note=needsActualPreview?'تعذّر تشغيل السرعة مباشرة؛ ستُجهّز معاينة MP4.':'تعذرت معاينة الفيديو. اضغط تشغيل وحاول مجدداً.');
+      }
+    }finally{if(mounted)setState(()=>speedUpdating=false);}
+    if(needsActualPreview&&mounted){
+      if(valid){await render();}
+      else{setState(()=>note='لتجهيز معاينة السرعة اختر جزءاً يعطي فيديو نهائياً مدته دقيقة أو أقل.');}
+    }
+  }
   Future<void> togglePlayback() async {
     final p=active;if(p==null||busy)return;
     try{
       if(p.value.isPlaying){await p.pause();return;}
-      final at=p.value.position.inMilliseconds/1000;
-      if(editedPreview==null){
-        if(at<start||at>=end-.08)await p.seekTo(Duration(milliseconds:(start*1000).round()));
-        // Unsupported preview speeds on some WebKit devices must not prevent playback.
-        try{await p.setPlaybackSpeed(speed);}catch(_){}
-        try{await p.setVolume(volume);}catch(_){}
-      }else if(p.value.position>=p.value.duration)await p.seekTo(Duration.zero);
+      if(editedPreview==null){await playSelectedSpeed(restart:false);return;}
+      if(p.value.position>=p.value.duration)await p.seekTo(Duration.zero);
+      // The rendered file already has speed baked in; play at 1× to avoid applying it twice.
+      try{await p.setPlaybackSpeed(1);}catch(_){}
       await p.play();
     }catch(_){if(mounted)setState(()=>note='تعذرت معاينة الفيديو.');}
   }
@@ -133,7 +185,7 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
         await next.controller.initialize().timeout(const Duration(seconds:15));
         if(!mounted){await closeSource(next);return;}
         final old=editedPreview;
-        setState((){editedPreview=next;note='المعاينة الجديدة جاهزة. اضغط تشغيل أو حفظ.';});
+        setState((){editedPreview=next;note='معاينة MP4 جاهزة بسرعة ${speed}× • المدة ${clock(finalDuration)}. اضغط تشغيل أو حفظ.';});
         releaseOldAfterFrame(old);
       }
     }catch(e){
@@ -158,10 +210,10 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
             tooltip:rendered?'تشغيل الفيديو المعدّل':'تشغيل الجزء المحدّد'),
           const SizedBox(width:8),
           Flexible(child:Text(rendered?'${clock(value.position.inMilliseconds/1000)} / ${clock(value.duration.inMilliseconds/1000)}':
-            'الموضع ${clock(value.position.inMilliseconds/1000)} • الجزء ${clock(start)}–${clock(end)}',textAlign:TextAlign.center)),
+            '${clock(((value.position.inMilliseconds/1000-start)/speed).clamp(0.0,finalDuration).toDouble())} / ${clock(finalDuration)} • ${speed}×',textAlign:TextAlign.center)),
         ],
       )),
-      Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Text(rendered?'معاينة MP4 المعدّل':'معاينة القص والتدوير المباشرة • الستيكر يظهر بعد إنشاء المعاينة',
+      Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Text(rendered?'معاينة MP4 • السرعة ${speed}× محفوظة داخل الملف':'معاينة مباشرة • السرعة ${speed}× • الستيكر يظهر بعد إنشاء معاينة MP4',
         textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:12))),
     ]);
   }
@@ -181,6 +233,12 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
         if(loading)const LinearProgressIndicator(),
         Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:14,vertical:4),children:[
           if(original!=null)...[
+            heading('سرعة الفيديو'),
+            Wrap(spacing:6,runSpacing:4,children:[
+              for(final value in speeds)ChoiceChip(label:Text('${value}×'),selected:speed==value,onSelected:busy?null:(_)=>selectSpeed(value)),
+            ]),
+            Text('السرعة المختارة: ${speed}× • المدة النهائية: ${clock(finalDuration)}',textAlign:TextAlign.center,style:const TextStyle(color:gold)),
+            const Text('اختيار السرعة يشغّل المعاينة. تتغيّر نبرة الصوت الأصلي عند الحفظ.'),
             heading('تدوير و عكس'),
             Wrap(spacing:8,runSpacing:4,children:[
               OutlinedButton.icon(onPressed:busy?null:()=>edit(()=>rotation=(rotation+270)%360),icon:const Icon(Icons.rotate_left),label:const Text('يسار')),
@@ -208,11 +266,6 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
             ]),
             Text('المدة النهائية: ${clock(finalDuration)}',textAlign:TextAlign.center,style:TextStyle(color:valid?gold:Colors.redAccent)),
             if(!valid)const Text('اختر جزءاً صالحاً لا يتجاوز الناتج دقيقة واحدة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.redAccent)),
-            heading('سرعة الفيديو'),
-            Wrap(spacing:6,runSpacing:4,children:[
-              for(final value in speeds)ChoiceChip(label:Text('${value}×'),selected:speed==value,onSelected:busy?null:(_)=>edit(()=>speed=value)),
-            ]),
-            const Text('تتغيّر نبرة الصوت الأصلي مع السرعة.'),
             heading('تكبير الفيديو'),
             Row(children:[Expanded(child:Slider(min:1,max:2,value:zoom,onChanged:busy?null:(v)=>edit(()=>zoom=v))),Text('${zoom.toStringAsFixed(1)}×')]),
             heading('مستوى الصوت الأصلي'),
@@ -242,6 +295,7 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
           color:Theme.of(context).colorScheme.surface,
           child:Column(mainAxisSize:MainAxisSize.min,children:[
             if(rendering)LinearProgressIndicator(value:progress),
+            if(speedUpdating)const LinearProgressIndicator(),
             if(note.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Text(note,textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:12))),
             Row(children:[
               Expanded(child:OutlinedButton.icon(onPressed:busy||!valid?null:()=>render(),icon:const Icon(Icons.play_circle_outline),label:const Text('معاينة MP4'))),

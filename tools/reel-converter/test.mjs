@@ -205,6 +205,55 @@ try {
   assert(toneEnergy(fastPath,990)>2*toneEnergy(fastPath,660),'Fast original audio not retimed');
   assert(toneEnergy(slowPath,330)>2*toneEnergy(slowPath,660),'Slow original audio not retimed');
   console.log('Chrome: manual trim, speed with synced audio, rotation, animated sticker, valid size and guards: PASS');
+  // Exercise the actual preview element inside an open shadow root, not only
+  // the Flutter controller's requested speed. Check every available rate.
+  const previewRates=await page.evaluate(async()=>{
+    const source=await (await fetch('/trim.mov')).arrayBuffer();
+    const file=await window.vipConvertReelVideo(new Uint8Array(source),()=>{});
+    if(file.error)return file;
+    const url=URL.createObjectURL(new Blob([file.bytes],{type:'video/mp4'}));
+    const host=document.createElement('div'),root=host.attachShadow({mode:'open'});
+    const video=document.createElement('video'),other=document.createElement('video');
+    video.muted=true;video.playsInline=true;video.preload='auto';
+    root.append(video,other);document.body.append(host);
+    try{
+      await new Promise((resolve,reject)=>{video.onloadeddata=resolve;video.onerror=reject;video.src=url;});
+      const rates=[.5,.75,1,1.25,1.5,2].map(rate=>[rate,window.vipSetPreviewPlaybackRate(url,rate),video.playbackRate]);
+      const rejected=window.vipSetPreviewPlaybackRate(url,3)===0&&window.vipSetPreviewPlaybackRate('blob:missing',2)===0;
+      const elapsed={};
+      for(const rate of [.5,2]){
+        video.pause();video.currentTime=0;
+        await new Promise(resolve=>{if(!video.seeking)resolve();else video.addEventListener('seeked',resolve,{once:true});});
+        await video.play();
+        window.vipSetPreviewPlaybackRate(url,rate);
+        const begin=video.currentTime,wall=performance.now();
+        await new Promise(resolve=>setTimeout(resolve,800));
+        elapsed[rate]=(video.currentTime-begin)/((performance.now()-wall)/1000);
+        video.pause();
+      }
+      return {rates,elapsed,rejected,other:other.playbackRate};
+    }finally{video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);host.remove();}
+  });
+  assert(!previewRates.error,previewRates.error);
+  assert(previewRates.rejected);assert.equal(previewRates.other,1);
+  for(const [rate,reported,actual] of previewRates.rates){assert.equal(reported,rate);assert.equal(actual,rate);}
+  assert(previewRates.elapsed[.5]>.25&&previewRates.elapsed[.5]<.8,JSON.stringify(previewRates.elapsed));
+  assert(previewRates.elapsed[2]>1.4&&previewRates.elapsed[2]<2.6,JSON.stringify(previewRates.elapsed));
+  console.log('Chrome: all six real preview playback rates and observed slow/fast playback: PASS');
+  for(const speed of [.5,.75,1,1.25,1.5,2]){
+    const encoded=await page.evaluate(async speed=>{
+      const bytes=new Uint8Array(await(await fetch('/rotation.mov')).arrayBuffer());
+      const opt={start:.25,end:1.75,speed,rotation:0,zoom:1,mirror:false,volume:1,sticker:'none',position:'top',motion:'none'};
+      const out=await window.vipManualEditVideo(bytes,()=>{},JSON.stringify(opt));
+      return out.error?out:{data:Array.from(out.bytes)};
+    },speed);
+    assert(!encoded.error,encoded.error);
+    assert(encoded.data.length<=MAX_OUTPUT);
+    const file=fixture+'.speed-'+speed+'.mp4';await writeFile(file,Uint8Array.from(encoded.data));
+    assert(Math.abs(Number(probe(file).format.duration)-1.5/speed)<.14,'Incorrect encoded speed '+speed);
+  }
+  console.log('Chrome: all six speed presets baked into MP4 durations: PASS');
+
   for(const angle of [90,270]){
     const edited=await page.evaluate(async angle=>{
       const input=new Uint8Array(await(await fetch('/rotation.mov')).arrayBuffer());
