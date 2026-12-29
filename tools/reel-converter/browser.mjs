@@ -1,3 +1,4 @@
+import { setPreviewPlaybackRate, setPreviewVolume } from './preview-rate.mjs';
 import { installMusicLibrary } from './music-library.mjs';
 import { convertReelVideo } from './convert.mjs';
 import { editReelTimeline, stillToReelVideo, editManualVideo } from './timeline.mjs';
@@ -7,6 +8,8 @@ import { editReelTimeline, stillToReelVideo, editManualVideo } from './timeline.
 if (typeof document !== 'undefined') {
   const workerUrl = document.currentScript.src;
   installMusicLibrary(window);
+  window.vipSetPreviewPlaybackRate = setPreviewPlaybackRate;
+  window.vipSetPreviewVolume = setPreviewVolume;
   const run = (message, onProgress, timeout=120000) => new Promise(resolve => {
     let worker, timer;
     const finish = result => {

@@ -45,6 +45,9 @@ const trimFixture=await readFile(trimPath);
 const rotationPath=fixture+'.rotation.mov';
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=blue:s=240x320:r=15:d=2','-vf','drawbox=x=0:y=0:w=120:h=320:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',rotationPath]);
 const rotationFixture=await readFile(rotationPath);
+const zoomPath=fixture+'.zoom.mov';
+execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=blue:s=240x320:r=15:d=2','-vf','drawbox=x=0:y=0:w=40:h=320:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',zoomPath]);
+const zoomFixture=await readFile(zoomPath);
 const clipColors=['red','lime','yellow','magenta'];
 const colorClips={};
 for(const color of clipColors){
@@ -64,6 +67,7 @@ const server = createServer((req,res) => {
   else if (req.url === '/fixture.mov') { res.end(mov); }
   else if (req.url === '/trim.mov') { res.end(trimFixture); }
   else if (req.url === '/rotation.mov') { res.end(rotationFixture); }
+  else if (req.url === '/zoom.mov') { res.end(zoomFixture); }
   else if (req.url.startsWith('/color/')&&clipColors.includes(req.url.slice(7))) { res.end(colorClips[req.url.slice(7)]); }
   else if (req.url === '/still.png') { res.end(still); }
   else if (req.url === '/second.mov') { res.end(second); }
@@ -205,6 +209,97 @@ try {
   assert(toneEnergy(fastPath,990)>2*toneEnergy(fastPath,660),'Fast original audio not retimed');
   assert(toneEnergy(slowPath,330)>2*toneEnergy(slowPath,660),'Slow original audio not retimed');
   console.log('Chrome: manual trim, speed with synced audio, rotation, animated sticker, valid size and guards: PASS');
+  // Exercise the actual preview element inside an open shadow root, not only
+  // the Flutter controller's requested speed. Check every available rate.
+  const previewRates=await page.evaluate(async()=>{
+    const source=await (await fetch('/trim.mov')).arrayBuffer();
+    const file=await window.vipConvertReelVideo(new Uint8Array(source),()=>{});
+    if(file.error)return file;
+    const url=URL.createObjectURL(new Blob([file.bytes],{type:'video/mp4'}));
+    const host=document.createElement('div'),root=host.attachShadow({mode:'open'});
+    const video=document.createElement('video'),other=document.createElement('video');
+    video.muted=true;video.playsInline=true;video.preload='auto';
+    root.append(video,other);document.body.append(host);
+    try{
+      await new Promise((resolve,reject)=>{video.onloadeddata=resolve;video.onerror=reject;video.src=url;});
+      const rates=[.5,.75,1,1.25,1.5,2].map(rate=>[rate,window.vipSetPreviewPlaybackRate(url,rate),video.playbackRate]);
+      const rejected=window.vipSetPreviewPlaybackRate(url,3)===0&&window.vipSetPreviewPlaybackRate('blob:missing',2)===0;
+      const elapsed={};
+      for(const rate of [.5,2]){
+        video.pause();video.currentTime=0;
+        await new Promise(resolve=>{if(!video.seeking)resolve();else video.addEventListener('seeked',resolve,{once:true});});
+        await video.play();
+        window.vipSetPreviewPlaybackRate(url,rate);
+        const begin=video.currentTime,wall=performance.now();
+        await new Promise(resolve=>setTimeout(resolve,800));
+        elapsed[rate]=(video.currentTime-begin)/((performance.now()-wall)/1000);
+        video.pause();
+      }
+      const half=window.vipSetPreviewVolume(url,.5)&&!video.muted&&Math.abs(video.volume-.5)<.02;
+      const mute=window.vipSetPreviewVolume(url,0)&&video.muted;
+      const normal=window.vipSetPreviewVolume(url,1)&&!video.muted&&video.volume===1;
+      return {rates,elapsed,rejected,other:other.playbackRate,volume:half&&mute&&normal};
+    }finally{video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);host.remove();}
+  });
+  assert(!previewRates.error,previewRates.error);
+  assert(previewRates.rejected);assert.equal(previewRates.other,1);assert(previewRates.volume);
+  for(const [rate,reported,actual] of previewRates.rates){assert.equal(reported,rate);assert.equal(actual,rate);}
+  assert(previewRates.elapsed[.5]>.25&&previewRates.elapsed[.5]<.8,JSON.stringify(previewRates.elapsed));
+  assert(previewRates.elapsed[2]>1.4&&previewRates.elapsed[2]<2.6,JSON.stringify(previewRates.elapsed));
+  console.log('Chrome: all six real preview playback rates and observed slow/fast playback: PASS');
+  for(const speed of [.5,.75,1,1.25,1.5,2]){
+    const encoded=await page.evaluate(async speed=>{
+      const bytes=new Uint8Array(await(await fetch('/rotation.mov')).arrayBuffer());
+      const opt={start:.25,end:1.75,speed,rotation:0,zoom:1,mirror:false,volume:1,sticker:'none',position:'top',motion:'none'};
+      const out=await window.vipManualEditVideo(bytes,()=>{},JSON.stringify(opt));
+      return out.error?out:{data:Array.from(out.bytes)};
+    },speed);
+    assert(!encoded.error,encoded.error);
+    assert(encoded.data.length<=MAX_OUTPUT);
+    const file=fixture+'.speed-'+speed+'.mp4';await writeFile(file,Uint8Array.from(encoded.data));
+    assert(Math.abs(Number(probe(file).format.duration)-1.5/speed)<.14,'Incorrect encoded speed '+speed);
+  }
+  console.log('Chrome: all six speed presets baked into MP4 durations: PASS');
+  const actualEdit=async (source,options,tag)=>{
+    const result=await page.evaluate(async({source,options})=>{
+      const bytes=new Uint8Array(await(await fetch(source)).arrayBuffer());
+      const out=await window.vipManualEditVideo(bytes,()=>{},JSON.stringify({
+        start:0,end:1.5,speed:1,rotation:0,zoom:1,mirror:false,volume:1,
+        sticker:'none',position:'center',motion:'none',...options
+      }));
+      return out.error?out:{data:Array.from(out.bytes)};
+    },{source,options});
+    assert(!result.error,tag+': '+result.error);assert(result.data.length<=MAX_OUTPUT);
+    const path=fixture+'.'+tag+'.mp4';await writeFile(path,Uint8Array.from(result.data));return path;
+  };
+  const rgb=(frame,x,y,w=240)=>Array.from(frame.subarray((y*w+x)*3,(y*w+x)*3+3));
+  const redPixel=p=>p[0]>150&&p[0]>p[2]+80;
+  const bluePixel=p=>p[2]>150&&p[2]>p[0]+80;
+  const mirrored=await actualEdit('/zoom.mov',{mirror:true},'mirror');
+  const mf=getFrame(mirrored,.3);
+  assert(bluePixel(rgb(mf,15,160))&&redPixel(rgb(mf,225,160)),'Mirror did not reverse the colored stripe');
+  const zoomed=await actualEdit('/zoom.mov',{zoom:2},'zoom');
+  const zf=getFrame(zoomed,.3);
+  assert(bluePixel(rgb(zf,15,160))&&bluePixel(rgb(zf,225,160)),'Zoom did not crop out edge stripe');
+  for(const [sticker,pos,motion] of [['star','top','pulse'],['heart','center','float'],['crown','bottom','none'],['sparkles','top','none']]){
+    const path=await actualEdit('/second.mov',{sticker,position:pos,motion},'sticker-'+sticker);
+    const pixels=getFrame(path,.4),expected=pos==='top'?.22:pos==='bottom'?.78:.5;
+    let n=0,yTotal=0;
+    for(let i=0;i<pixels.length-2;i+=3){
+      const [r,g,b]=pixels.subarray(i,i+3);
+      const hit=sticker==='heart'?r>180&&g<120&&b>65&&b<180:r>180&&g>130&&b<150;
+      if(hit){n++;yTotal+=Math.floor(i/3/240);}
+    }
+    assert(n>25,sticker+' missing');assert(Math.abs(yTotal/n/320-expected)<.13,sticker+' wrong position');
+  }
+  const loud=await actualEdit('/second.mov',{volume:1},'volume-full');
+  const half=await actualEdit('/second.mov',{volume:.5},'volume-half');
+  const muted=await actualEdit('/second.mov',{volume:0},'volume-muted');
+  const l=audioPeak(loud,.2,.6),h=audioPeak(half,.2,.6),m=audioPeak(muted,.2,.6);
+  assert(l>500&&h/l>.3&&h/l<.7&&m<80,'Incorrect exported volume: '+[l,h,m]);
+  console.log('Chrome: exported mirror, zoom, all sticker types/positions and audio volume/mute: PASS');
+
+
   for(const angle of [90,270]){
     const edited=await page.evaluate(async angle=>{
       const input=new Uint8Array(await(await fetch('/rotation.mov')).arrayBuffer());
