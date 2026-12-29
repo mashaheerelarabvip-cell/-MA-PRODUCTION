@@ -35,6 +35,9 @@ const secondPath=fixture+'.second.mov',tonePath=fixture+'.sound.wav';
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=blue:s=240x320:r=15','-f','lavfi','-i','sine=frequency=660:sample_rate=44100','-t','2','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',secondPath]);
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','sine=frequency=440:sample_rate=44100','-t','2','-c:a','pcm_s16le',tonePath]);
 const second=await readFile(secondPath),tone=await readFile(tonePath);
+const offsetTonePath=fixture+'.offset.wav';
+execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','sine=frequency=880:sample_rate=48000','-t','4','-af','adelay=2000:all=1','-c:a','pcm_s16le',offsetTonePath]);
+const offsetTone=await readFile(offsetTonePath);
 const clipColors=['red','lime','yellow','magenta'];
 const colorClips={};
 for(const color of clipColors){
@@ -56,6 +59,7 @@ const server = createServer((req,res) => {
   else if (req.url === '/still.png') { res.end(still); }
   else if (req.url === '/second.mov') { res.end(second); }
   else if (req.url === '/tone.wav') { res.end(tone); }
+  else if (req.url === '/offset.wav') { res.end(offsetTone); }
   else if (req.url.startsWith('/music/')&&libraryIds.includes(req.url.slice(7))) { res.end(libraryMusic[req.url.slice(7)]); }
   else if (req.url === '/large.mov') { res.end(large); }
   else { res.setHeader('Content-Type','text/html'); res.end('<!doctype html><script src="/converter.js"></script>'); }
@@ -123,6 +127,40 @@ try {
     const data=execFileSync('ffmpeg',['-v','error','-ss',String(start),'-i',path,'-t',String(length),'-vn','-f','s16le','-ac','1','-ar','48000','-'],{maxBuffer:1024*1024});
     let peak=0;for(let i=0;i+1<data.length;i+=2)peak=Math.max(peak,Math.abs(data.readInt16LE(i)));return peak;
   };
+  // Local artist tracks contain only user-supplied audio. A synthetic test tone
+  // verifies persistent storage, account separation and exact offset selection.
+  const saved=await page.evaluate(async()=>{
+    const bytes=new Uint8Array(await(await fetch('/offset.wav')).arrayBuffer());
+    const track=JSON.parse(await window.vipArtistLibrarySave('admin-test','Test Artist','Fixture Tone','https://www.youtube.com/','audio/wav',bytes));
+    let invalidReference=false;
+    try{await window.vipArtistLibrarySave('admin-test','Test','Bad URL','https://example.org/','audio/wav',bytes);}catch{invalidReference=true;}
+    return {track,invalidReference,length:bytes.length};
+  });
+  assert(saved.invalidReference);assert(saved.track.duration>=3.9&&saved.track.duration<=4.1);
+  await page.reload();
+  const stored=await page.evaluate(async id=>{
+    const list=JSON.parse(await window.vipArtistLibraryList('admin-test'));
+    const other=JSON.parse(await window.vipArtistLibraryList('other-admin'));
+    let denied=false;
+    try{await window.vipArtistLibraryRead('other-admin',id);}catch{denied=true;}
+    const foreignDelete=await window.vipArtistLibraryRemove('other-admin',id);
+    const bytes=await window.vipArtistLibraryRead('admin-test',id);
+    const first=new Uint8Array(await(await fetch('/color/red')).arrayBuffer());
+    const out=await window.vipEditReelTimeline(first,null,()=>{},'none',.6,'none',bytes,1,false,null,[],2);
+    return {list,other,denied,foreignDelete,n:bytes.length,out:out.error?out:{data:Array.from(out.bytes)}};
+  },saved.track.id);
+  assert.equal(stored.list.length,1);assert.equal(stored.list[0].artist,'Test Artist');
+  assert.equal(stored.other.length,0);assert(stored.denied);assert.equal(stored.foreignDelete,false);
+  assert.equal(stored.n,saved.length);assert(!stored.out.error,stored.out.error);
+  const offsetOutput=fixture+'.offset.mp4';await writeFile(offsetOutput,Uint8Array.from(stored.out.data));
+  assert(stored.out.data.length<=MAX_OUTPUT);
+  assert(audioPeak(offsetOutput,.2,.5)>500,'Selected excerpt did not start at the selected offset');
+  const remaining=await page.evaluate(async id=>{
+    await window.vipArtistLibraryRemove('admin-test',id);
+    return JSON.parse(await window.vipArtistLibraryList('admin-test')).length;
+  },saved.track.id);
+  assert.equal(remaining,0);
+  console.log('Chrome: private local music library, persistence, reference validation, account isolation, delete and audio start offset: PASS');
   for(const transition of ['fade','zoom','flash','spin','glitch','slide','blur']){
     const result=await page.evaluate(async(transition)=>{
       const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());

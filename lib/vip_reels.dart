@@ -17,6 +17,7 @@ import 'reel_video_io.dart' if (dart.library.html) 'reel_video_web.dart';
 import 'reel_video_validation.dart';
 import 'reel_photo_filters.dart';
 import 'reel_photo_editor.dart';
+import 'vip_artist_library.dart';
 import 'reel_converter.dart' if (dart.library.html) 'reel_converter_web.dart';
 
 const _gold = Color(0xffe5c477);
@@ -283,10 +284,20 @@ class _ReelComposerState extends State<_ReelComposer> {
       final bytes = await rootBundle.load('assets/vip_music/$id.mp3');
       if (mounted) changeTimeline(() {
         audioFile = bytes.buffer.asUint8List(bytes.offsetInBytes,bytes.lengthInBytes);
-        audioName = musicCatalog[id]!;
+        audioName = musicCatalog[id]!; musicStart=0;
       });
     } catch(e) { if(mounted)setState(()=>note='تعذر تحميل الموسيقى. حدّث التطبيق وحاول مجدداً.'); }
     finally { if(mounted)setState(()=>busy=false); }
+  }
+  double musicStart=0;
+  Future<void> openArtistLibrary() async {
+    if(busy || !canVideo || !kIsWeb)return;
+    await stopMusicPreview();
+    if(!mounted)return;
+    final picked=await Navigator.of(context).push<VipArtistSelection>(MaterialPageRoute(builder:(_)=>VipArtistLibrary(owner:widget.user.uid,canSelect:video&&data!=null)));
+    if(mounted&&picked!=null)changeTimeline((){
+      audioFile=picked.bytes; audioName='${picked.artist} • ${picked.title}'; musicStart=picked.start;
+    });
   }
   Uint8List? timelineBase, secondClip, audioFile;
   String? secondName, audioName;
@@ -310,7 +321,7 @@ class _ReelComposerState extends State<_ReelComposer> {
   }
   void resetTimelineFields() {
     timelineBase = null; secondClip = null; audioFile = null; extraClips.clear();
-    secondName = null; audioName = null; transition = 'none'; transitionSound = 'none';
+    secondName = null; audioName = null; musicStart=0; transition = 'none'; transitionSound = 'none';
     videoText.clear(); textPreset='classic'; textFont='sans'; textPosition='center'; textAnimation='none'; textColor='#ffffff'; textSize=.085;
     transitionSeconds = .6; musicVolume = .3; timelineDirty = false;
   }
@@ -339,7 +350,7 @@ class _ReelComposerState extends State<_ReelComposer> {
       if (bytes.length < 1 || bytes.length > (audio?20:50)*1024*1024) throw StateError('حجم الملف غير صالح.');
       if (!mounted) return;
       if (audio) {
-        changeTimeline(() { audioFile = bytes; audioName = chosen.name; });
+        changeTimeline(() { audioFile = bytes; audioName = chosen.name; musicStart=0; });
       } else {
         setState(() { note = 'جارٍ تجهيز المقطع الثاني…'; progress = 0; });
         final prepared = await prepareReelVideo(bytes,(p) { if (mounted) setState(() => progress = p.clamp(0,1).toDouble()); });
@@ -439,6 +450,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             if(audioName!=null) Text('✓ $audioName'),
             for(final track in musicCatalog.entries) OutlinedButton(onPressed:()=>choose('music:${track.key}'),child:Text(track.value)),
             OutlinedButton.icon(onPressed:items.isEmpty?null:()=>choose('audio'),icon:const Icon(Icons.library_music_outlined),label:const Text('اختيار ملف صوت من جهازك')),
+            OutlinedButton.icon(onPressed:items.isEmpty?null:()=>choose('artist-library'),icon:const Icon(Icons.music_note),label:const Text('VIP Music Library • أغاني الفنانين')),
             if(items.length<2 || audioFile==null) const Text('يلزم مقطعان على الأقل وموسيقى لتفعيل الإنشاء.',style:TextStyle(color:_gold)),
             if(note.isNotEmpty) Padding(padding:const EdgeInsets.only(top:8),child:Text(note)),
           ])),
@@ -453,6 +465,7 @@ class _ReelComposerState extends State<_ReelComposer> {
       if(action=='start'){await applyTimeline(autoCut:true);return;}
       if(action=='batch' || action=='append') {await pickAutoCutClips(append:action=='append');}
       else if(action=='audio'){await pickTimelineFile(true);}
+      else if(action=='artist-library'){await openArtistLibrary();}
       else if(action.startsWith('music:')){await chooseMusic(action.substring(6));}
       else {
         final parts=action.split(':');
@@ -477,7 +490,7 @@ class _ReelComposerState extends State<_ReelComposer> {
       await stopMusicPreview();
       final rendered = await prepareReelTimeline(source,secondClip,(p) {
         if (mounted) setState(() => progress = p.clamp(0,1).toDouble());
-      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut,textStyle:videoTextOptions,extras:extraClips.map((c)=>c.bytes).toList());
+      },transition:transition,seconds:transitionSeconds,sound:transitionSound,music:audioFile,musicVolume:musicVolume,autoCut:autoCut,textStyle:videoTextOptions,extras:extraClips.map((c)=>c.bytes).toList(),musicStart:musicStart);
       validateReelVideoBytes(rendered);
       if (mounted) setState(() {
         timelineBase = source; data = rendered; timelineDirty = false;
@@ -648,6 +661,8 @@ class _ReelComposerState extends State<_ReelComposer> {
               label:const Text('Video Editor • محرّر الفيديو')),
             FilledButton.icon(onPressed:busy?null:openAutoCut,icon:const Icon(Icons.auto_awesome),
               label:const Text('AutoCut • اختيار صور وفيديوهات')),
+            OutlinedButton.icon(onPressed:busy?null:openArtistLibrary,icon:const Icon(Icons.library_music_outlined),
+              label:const Text('VIP Music Library • أغاني الفنانين')),
             if(autoCutItems.length>1) Text('${autoCutItems.length} مقاطع في القائمة',textAlign:TextAlign.center,style:const TextStyle(color:_gold)),
           ],
           if (video && data != null) ...[
@@ -764,10 +779,12 @@ class _ReelComposerState extends State<_ReelComposer> {
             Wrap(alignment:WrapAlignment.center,spacing:8,children:[
               OutlinedButton.icon(onPressed:busy?null:()=>pickTimelineFile(true),
                 icon:const Icon(Icons.library_music_outlined),label:Text(audioFile==null?'إضافة ملف صوت':'تغيير الملف الصوتي')),
-              if(audioFile!=null) IconButton(onPressed:busy?null:()=>changeTimeline(() { audioFile=null; audioName=null; }),
+              if(audioFile!=null) IconButton(onPressed:busy?null:()=>changeTimeline(() { audioFile=null; audioName=null; musicStart=0; }),
                 tooltip:'إزالة الملف الصوتي',icon:const Icon(Icons.close)),
             ]),
             const SizedBox(height:8),
+            OutlinedButton.icon(onPressed:busy?null:openArtistLibrary,icon:const Icon(Icons.music_note),
+              label:const Text('VIP Music Library • أغاني الفنانين')),
             const Text('مكتبة موسيقى VIP',textAlign:TextAlign.center,style:TextStyle(color:_gold,fontWeight:FontWeight.bold)),
             for(final track in musicCatalog.entries) ListTile(
               contentPadding:EdgeInsets.zero,
@@ -782,6 +799,7 @@ class _ReelComposerState extends State<_ReelComposer> {
             ),
             if(audioName!=null) ...[
               Text(audioName!,textAlign:TextAlign.center,maxLines:1,overflow:TextOverflow.ellipsis),
+              if(musicStart>0) Text('بداية الصوت: ${musicStart.toStringAsFixed(1)} ث',textAlign:TextAlign.center),
               Row(children:[
                 const Text('مستوى الصوت'),
                 Expanded(child:Slider(value:musicVolume,min:0,max:1,
