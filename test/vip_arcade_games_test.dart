@@ -106,6 +106,7 @@ void main() {
     for(final id in ['xo','rps','fish','memory','puzzle','snake','race','basket','penalty','adventure']) {
       final tile=find.byKey(ValueKey('solo-tab-$id'));
       await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
       await tester.tap(tile);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('solo-library')),findsOneWidget);

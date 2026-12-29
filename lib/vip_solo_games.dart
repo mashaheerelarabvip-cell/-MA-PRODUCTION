@@ -57,11 +57,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
             const SizedBox(height: 8),
             Text('${games.length} ألعاب مجانية • العب فوراً', textAlign: TextAlign.center),
             const SizedBox(height: 18),
-            GridView.count(
-              crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.2,
+            LayoutBuilder(builder: (context, constraints) => Wrap(
+              spacing: 10, runSpacing: 10,
               children: [for (final entry in games)
-                Material(
+                SizedBox(width: (constraints.maxWidth-10)/2,
+                  child: AspectRatio(aspectRatio: 1.2, child: Material(
                   color: _panel,
                   shape: RoundedRectangleBorder(side: const BorderSide(color: _gold, width: .7), borderRadius: BorderRadius.circular(16)),
                   clipBehavior: Clip.antiAlias,
@@ -80,9 +80,9 @@ class _VipSoloGamesState extends State<VipSoloGames> {
                       ]),
                     ),
                   ),
-                ),
+                ))),
               ],
-            ),
+            )),
           ] else ...[
             Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
               key: const ValueKey('solo-library'),
