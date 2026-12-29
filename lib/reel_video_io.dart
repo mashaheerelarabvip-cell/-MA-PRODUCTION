@@ -9,6 +9,9 @@ class ReelVideoSource {
   Future<bool> applyPreviewSpeed(double rate) async {
     try{await controller.setPlaybackSpeed(rate);return true;}catch(_){return false;}
   }
+  Future<bool> applyPreviewVolume(double volume) async {
+    try{await controller.setVolume(volume);return true;}catch(_){return false;}
+  }
   Future<void> close() async {
     try { await controller.dispose(); } finally { try { await dir.delete(recursive:true); }catch(_){} }
   }

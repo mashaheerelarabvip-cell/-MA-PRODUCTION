@@ -136,3 +136,10 @@ Future<bool> applyNativePreviewSpeed(String url,double rate) async {
   }catch(_){_loading=null;return false;}
   try{return (_setNativePreviewRate(url.toJS,rate.toJS).toDartDouble-rate).abs()<.01;}catch(_){return false;}
 }
+
+@JS('vipSetPreviewVolume')
+external JSBoolean _setNativePreviewVolume(JSString url,JSNumber volume);
+Future<bool> applyNativePreviewVolume(String url,double volume) async {
+  try{await (_loading ??= _load());}catch(_){_loading=null;return false;}
+  try{return _setNativePreviewVolume(url.toJS,volume.toJS).toDart;}catch(_){return false;}
+}

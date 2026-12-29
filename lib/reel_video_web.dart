@@ -12,6 +12,10 @@ class ReelVideoSource {
     try{await controller.setPlaybackSpeed(rate);}catch(_){}
     return applyNativePreviewSpeed(url,rate);
   }
+  Future<bool> applyPreviewVolume(double volume) async {
+    try{await controller.setVolume(volume);}catch(_){}
+    return applyNativePreviewVolume(url,volume);
+  }
   Future<void> close() async {
     try { await controller.dispose(); } finally { html.Url.revokeObjectUrl(url); }
   }

@@ -68,6 +68,31 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
     setState((){change();editedPreview=null;result=null;note='';});
     releaseOldAfterFrame(old);
   }
+  void editLive(VoidCallback change){
+    if(busy)return;
+    final old=editedPreview;
+    setState((){change();editedPreview=null;result=null;note='';});
+    if(old!=null){
+      unawaited(old.controller.pause().catchError((_){ }));
+      releaseOldAfterFrame(old);
+    }
+  }
+  void changeVolume(double value){
+    editLive(()=>volume=value);
+    final source=original;
+    if(source!=null)unawaited(source.controller.setVolume(value).catchError((_){ }));
+  }
+  Future<void> confirmVolume(double value) async {
+    final source=original;
+    if(source==null||busy)return;
+    setState(()=>speedUpdating=true);
+    bool applied=false;
+    try{applied=await source.applyPreviewVolume(value);}catch(_){}
+    finally{if(mounted)setState(()=>speedUpdating=false);}
+    if(!mounted||applied)return;
+    setState(()=>note='هذا المتصفح لا يؤكد مستوى الصوت مباشرة. جرّب معاينة MP4؛ مستوى الصوت يُحفظ في الملف.');
+    if(valid)await render();
+  }
   void reset()=>edit((){
     start=0;end=math.min(duration,60.0);speed=1;rotation=0;zoom=1;volume=1;mirror=false;
     sticker='none';position='top';motion='pulse';
@@ -132,10 +157,30 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
         applied=await source.applyPreviewSpeed(rate);
         if(!mounted)return;
       }
-      if(!applied&&(rate!=1||restart)){
+      // When the chosen range is long enough, check real elapsed media time
+      // instead of trusting a playbackRate property that can be ignored on mobile.
+      if(applied&&rate!=1&&p.value.isPlaying&&!p.value.isBuffering){
+        try{
+          final before=await p.position;
+          if(before!=null&&end-before.inMilliseconds/1000>rate*.9){
+            final watch=Stopwatch()..start();
+            await Future<void>.delayed(const Duration(milliseconds:650));
+            if(!mounted)return;
+            final after=await p.position;
+            if(after!=null&&p.value.isPlaying&&!p.value.isBuffering){
+              final observed=(after-before).inMilliseconds/watch.elapsedMilliseconds;
+              applied=(observed-rate).abs()<=math.max(.23,rate*.30);
+            }
+          }
+        }catch(_){applied=false;}
+      }
+      if(!mounted)return;
+      final volumeApplied=await source.applyPreviewVolume(volume);
+      if(!mounted)return;
+      if((!applied&&(rate!=1||restart))||(!volumeApplied&&volume!=1)){
         needsActualPreview=true;
         try{await p.pause();}catch(_){}
-        setState(()=>note='تعذّر تأكيد سرعة المتصفح؛ جارٍ تجهيز معاينة MP4 بالسرعة المطلوبة.');
+        setState(()=>note='تعذّر تأكيد السرعة أو الصوت مباشرة؛ جارٍ تجهيز معاينة MP4.');
       }else{
         setState(()=>note='معاينة بسرعة ${rate}× • المدة النهائية ${clock(finalDuration)}');
       }
@@ -203,6 +248,9 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
         aspectRatio:controller.value.aspectRatio,rotation:rotation,zoom:zoom,mirror:mirror,rendered:rendered,
         // Recreate the platform video view when its underlying blob/controller changes.
         child:VideoPlayer(controller,key:ObjectKey(controller)),
+        overlay:!rendered&&sticker!='none'?ValueListenableBuilder<VideoPlayerValue>(valueListenable:controller,builder:(context,value,_)=>CustomPaint(
+          painter:VipManualStickerPainter(sticker,position,motion,((value.position.inMilliseconds/1000-start)/speed).clamp(0.0,finalDuration).toDouble()),
+        )):null,
       ))),
       ValueListenableBuilder<VideoPlayerValue>(key:ObjectKey(controller),valueListenable:controller,builder:(context,value,_)=>Row(
         mainAxisAlignment:MainAxisAlignment.center,children:[
@@ -213,7 +261,7 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
             '${clock(((value.position.inMilliseconds/1000-start)/speed).clamp(0.0,finalDuration).toDouble())} / ${clock(finalDuration)} • ${speed}×',textAlign:TextAlign.center)),
         ],
       )),
-      Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Text(rendered?'معاينة MP4 • السرعة ${speed}× محفوظة داخل الملف':'معاينة مباشرة • السرعة ${speed}× • الستيكر يظهر بعد إنشاء معاينة MP4',
+      Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Text(rendered?'معاينة MP4 • السرعة ${speed}× محفوظة داخل الملف':'معاينة مباشرة • السرعة ${speed}×',
         textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:12))),
     ]);
   }
@@ -241,9 +289,9 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
             const Text('اختيار السرعة يشغّل المعاينة. تتغيّر نبرة الصوت الأصلي عند الحفظ.'),
             heading('تدوير و عكس'),
             Wrap(spacing:8,runSpacing:4,children:[
-              OutlinedButton.icon(onPressed:busy?null:()=>edit(()=>rotation=(rotation+270)%360),icon:const Icon(Icons.rotate_left),label:const Text('يسار')),
-              OutlinedButton.icon(onPressed:busy?null:()=>edit(()=>rotation=(rotation+90)%360),icon:const Icon(Icons.rotate_right),label:const Text('يمين')),
-              FilterChip(label:const Text('عكس أفقي'),selected:mirror,onSelected:busy?null:(v)=>edit(()=>mirror=v)),
+              OutlinedButton.icon(onPressed:busy?null:()=>editLive(()=>rotation=(rotation+270)%360),icon:const Icon(Icons.rotate_left),label:const Text('يسار')),
+              OutlinedButton.icon(onPressed:busy?null:()=>editLive(()=>rotation=(rotation+90)%360),icon:const Icon(Icons.rotate_right),label:const Text('يمين')),
+              FilterChip(label:const Text('عكس أفقي'),selected:mirror,onSelected:busy?null:(v)=>editLive(()=>mirror=v)),
             ]),
             Text('الدوران: $rotation°'),
             heading('✂️ قص الفيديو'),
@@ -267,21 +315,21 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
             Text('المدة النهائية: ${clock(finalDuration)}',textAlign:TextAlign.center,style:TextStyle(color:valid?gold:Colors.redAccent)),
             if(!valid)const Text('اختر جزءاً صالحاً لا يتجاوز الناتج دقيقة واحدة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.redAccent)),
             heading('تكبير الفيديو'),
-            Row(children:[Expanded(child:Slider(min:1,max:2,value:zoom,onChanged:busy?null:(v)=>edit(()=>zoom=v))),Text('${zoom.toStringAsFixed(1)}×')]),
+            Row(children:[Expanded(child:Slider(min:1,max:2,value:zoom,onChanged:busy?null:(v)=>editLive(()=>zoom=v))),Text('${zoom.toStringAsFixed(1)}×')]),
             heading('مستوى الصوت الأصلي'),
-            Row(children:[Expanded(child:Slider(min:0,max:1,value:volume,onChanged:busy?null:(v)=>edit(()=>volume=v))),Text('${(volume*100).round()}%')]),
+            Row(children:[Expanded(child:Slider(min:0,max:1,value:volume,onChanged:busy?null:changeVolume,onChangeEnd:busy?null:confirmVolume)),Text('${(volume*100).round()}%')]),
             heading('ستيكرات متحركة'),
             Wrap(spacing:6,runSpacing:4,children:[
-              for(final item in stickers.entries)ChoiceChip(label:Text(item.value),selected:sticker==item.key,onSelected:busy?null:(_)=>edit(()=>sticker=item.key)),
+              for(final item in stickers.entries)ChoiceChip(label:Text(item.value),selected:sticker==item.key,onSelected:busy?null:(_)=>editLive(()=>sticker=item.key)),
             ]),
             if(sticker!='none') ...[
               Wrap(spacing:6,runSpacing:4,children:[
                 for(final item in const {'top':'أعلى','center':'وسط','bottom':'أسفل'}.entries)
-                  ChoiceChip(label:Text(item.value),selected:position==item.key,onSelected:busy?null:(_)=>edit(()=>position=item.key)),
+                  ChoiceChip(label:Text(item.value),selected:position==item.key,onSelected:busy?null:(_)=>editLive(()=>position=item.key)),
               ]),
               Wrap(spacing:6,runSpacing:4,children:[
                 for(final item in const {'none':'ثابت','pulse':'نبض','float':'طفو'}.entries)
-                  ChoiceChip(label:Text(item.value),selected:motion==item.key,onSelected:busy?null:(_)=>edit(()=>motion=item.key)),
+                  ChoiceChip(label:Text(item.value),selected:motion==item.key,onSelected:busy?null:(_)=>editLive(()=>motion=item.key)),
               ]),
             ],
             const SizedBox(height:10),
