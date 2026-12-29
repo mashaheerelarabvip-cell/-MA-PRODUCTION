@@ -59,6 +59,8 @@ void main() {
 
   testWidgets('solo XO plays immediately, occupied squares disable, reset works', (tester) async {
     await mount(tester);
+    await tester.tap(find.byKey(const ValueKey('solo-tab-xo')));
+    await tester.pumpAndSettle();
     final first=find.byKey(const ValueKey('solo-xo-cell-0'));
     await tester.ensureVisible(first);
     await tester.tap(first);

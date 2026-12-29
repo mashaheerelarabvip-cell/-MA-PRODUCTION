@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'vip_pk_games.dart';
 import 'vip_solo_logic.dart';
+import 'vip_arcade_games.dart';
 
 const _gold = Color(0xffe5c477);
 const _panel = Color(0xff260d15);
@@ -16,48 +17,86 @@ class VipSoloGames extends StatefulWidget {
 }
 
 class _VipSoloGamesState extends State<VipSoloGames> {
-  String game = 'xo';
+  String? game;
+  static const games = [
+    ('xo','❎','XO','ضد الكمبيوتر'),
+    ('rps','✊','حجر ورقة مقص','ضد الكمبيوتر'),
+    ('fish','🎣','صيد السمك','تحدّي السرعة'),
+    ('memory','🧠','الذاكرة','طابق البطاقات'),
+    ('puzzle','🧩','ترتيب الأرقام','حلّ اللغز'),
+    ('snake','🐍','الثعبان','تحكّم بالأسهم'),
+    ('race','🏎️','سباق السيارات','تجنّب الاصطدام'),
+    ('basket','🏀','كرة السلة','تحدّي التصويب'),
+    ('penalty','⚽','ضربات الجزاء','واجه الحارس'),
+    ('adventure','💎','رحلة الكنز','مغامرة وقفز'),
+  ];
 
-  @override
-  Widget build(BuildContext context) => Center(
+  Widget gameWidget(String id) => switch (id) {
+    'rps' => const _SoloRps(),
+    'fish' => const _SoloFish(),
+    'memory' => const ArcadeMemoryGame(),
+    'puzzle' => const ArcadePuzzleGame(),
+    'snake' => const ArcadeSnakeGame(),
+    'race' => const ArcadeRaceGame(),
+    'basket' => const ArcadeBasketGame(),
+    'penalty' => const ArcadePenaltyGame(),
+    'adventure' => const ArcadeAdventureGame(),
+    _ => const _SoloXo(),
+  };
+
+  @override Widget build(BuildContext context) => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
+      constraints: const BoxConstraints(maxWidth: 620),
       child: ListView(
+        key: ValueKey(game ?? 'solo-library-grid'),
         padding: const EdgeInsets.all(14),
         children: [
-          const Text('ساحة اللعب الفردي', textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold, color: _gold)),
-          const SizedBox(height: 6),
-          const Text('العب فوراً • مجاناً • دون انتظار لاعب آخر',
-            textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8, runSpacing: 8, alignment: WrapAlignment.center,
-            children: [
-              for (final entry in const {'xo':'❎ XO', 'rps':'✊ حجر ورقة مقص', 'fish':'🎣 صيد السمك'}.entries)
-                ChoiceChip(
-                  key: ValueKey('solo-tab-${entry.key}'),
-                  selected: game == entry.key,
-                  label: Text(entry.value),
-                  onSelected: (_) => setState(() => game = entry.key),
+          if (game == null) ...[
+            const Text('🎮 مكتبة الألعاب الفردية', textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold, color: _gold)),
+            const SizedBox(height: 8),
+            Text('${games.length} ألعاب مجانية • العب فوراً', textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            GridView.count(
+              crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.2,
+              children: [for (final entry in games)
+                Material(
+                  color: _panel,
+                  shape: RoundedRectangleBorder(side: const BorderSide(color: _gold, width: .7), borderRadius: BorderRadius.circular(16)),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: ValueKey('solo-tab-${entry.$1}'),
+                    onTap: () => setState(() => game = entry.$1),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Text(entry.$2, style: const TextStyle(fontSize: 28)),
+                        const SizedBox(height: 4),
+                        Text(entry.$3, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: _gold, fontWeight: FontWeight.bold, fontSize: 15)),
+                        Text(entry.$4, textAlign: TextAlign.center, maxLines: 1,
+                          overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                      ]),
+                    ),
+                  ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Card(
-            color: _panel,
-            shape: RoundedRectangleBorder(
-              side: const BorderSide(color: _gold, width: .7),
-              borderRadius: BorderRadius.circular(22)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: switch (game) {
-                'rps' => const _SoloRps(),
-                'fish' => const _SoloFish(),
-                _ => const _SoloXo(),
-              },
+              ],
             ),
-          ),
+          ] else ...[
+            Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
+              key: const ValueKey('solo-library'),
+              onPressed: () => setState(() => game = null),
+              icon: const Icon(Icons.grid_view_rounded), label: const Text('العودة إلى الألعاب'),
+            )),
+            const SizedBox(height: 8),
+            Card(
+              color: _panel,
+              shape: RoundedRectangleBorder(
+                side: const BorderSide(color: _gold, width: .7), borderRadius: BorderRadius.circular(22)),
+              child: Padding(padding: const EdgeInsets.all(16), child: gameWidget(game!)),
+            ),
+          ],
           const SizedBox(height: 10),
           const Text('النتائج للتسلية على جهازك فقط؛ لا جوائز مالية أو مشتريات.',
             textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 12)),
