@@ -48,6 +48,7 @@ try{
   await assertFails(cast(muted,'muted',v,'a',{aScore:1}));
   await assertFails(cast(carol,'carol',v,'a',{aScore:2}));
   await assertFails(cast(carol,'dave',v,'a',{aScore:1}));
+  console.log('Atomic vote stage');
   await assertSucceeds(cast(carol,'carol',v,'a',{aScore:1}));
   await assertFails(cast(carol,'carol',v,'b',{bScore:1}));
   await assertFails(getDoc(vote(dave,v,'carol')));
@@ -57,6 +58,7 @@ try{
   const result=(await getDoc(stage(alice))).data();if(result.aScore!==1||result.bScore!==1)throw new Error('score invalid');
   await env.withSecurityRulesDisabled(ctx=>updateDoc(stage(ctx.firestore()),{startedAt:Timestamp.fromMillis(Date.now()-125000)}));
   await assertFails(cast(admin,'admin',v,'a',{aScore:2}));
+  console.log('Expired vote -> XO');
   await assertSucceeds(setDoc(stage(admin),round(x,'xo')));
   await assertSucceeds(join(alice,'a','alice'));await assertSucceeds(join(bob,'b','bob'));await assertSucceeds(start());
   board=Array(9).fill('');
@@ -67,19 +69,23 @@ try{
     const data=move(db,i,mark);await assertSucceeds(updateDoc(stage(db),data));board=data.board;
   }
   await assertFails(updateDoc(stage(bob),move(bob,5,'O')));
+  console.log('XO winner -> RPS');
   await assertSucceeds(setDoc(stage(admin),round(r,'rps')));
   await assertSucceeds(join(alice,'a','alice'));await assertSucceeds(join(bob,'b','bob'));await assertSucceeds(start());
   await assertFails(setDoc(choice(alice,r,'alice'),{choice:'rock',createdAt:tick()}));
   await assertFails(updateDoc(stage(alice),{aReady:true}));
   await assertFails(pick(carol,'carol',r,'a','rock'));
   await assertFails(pick(alice,'alice',r,'a','bad'));
+  console.log('RPS first sealed choice');
   await assertSucceeds(pick(alice,'alice',r,'a','rock'));
   await assertFails(getDoc(choice(bob,r,'alice')));await assertFails(getDoc(choice(admin,r,'alice')));
   await assertSucceeds(getDoc(choice(alice,r,'alice')));await assertFails(pick(alice,'alice',r,'a','paper'));
+  console.log('RPS second sealed choice');
   await assertSucceeds(pick(bob,'bob',r,'b','scissors'));
   await assertSucceeds(getDoc(choice(bob,r,'alice')));await assertSucceeds(getDoc(choice(carol,r,'bob')));
   await assertFails(getDocs(collection(admin,'vipPkRoundsV1',r,'choices')));
   await assertFails(updateDoc(choice(alice,r,'alice'),{choice:'paper'}));
+  console.log('RPS completion -> new vote');
   await assertSucceeds(setDoc(stage(admin),round(n,'vote')));
   await assertFails(getDoc(choice(carol,r,'bob')));
   await assertSucceeds(updateDoc(stage(admin),{state:'cancelled'}));
