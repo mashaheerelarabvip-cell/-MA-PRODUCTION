@@ -6,6 +6,7 @@ import 'package:video_player/video_player.dart';
 import 'reel_converter.dart' if (dart.library.html) 'reel_converter_web.dart';
 import 'reel_video_io.dart' if (dart.library.html) 'reel_video_web.dart';
 import 'reel_video_validation.dart';
+import 'vip_manual_preview_frame.dart';
 
 class VipManualVideoEditor extends StatefulWidget {
   final Uint8List bytes;
@@ -24,6 +25,8 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
   bool mirror=false,loading=true,rendering=false;
   String sticker='none',position='top',motion='pulse',note='';
   double progress=0;
+  bool trimStartHandle=true;
+  double dragStart=0,dragEnd=0;
   bool get busy=>loading||rendering;
   double get finalDuration=>(end-start)/speed;
   bool get valid=>duration>=.24&&end-start>=.24&&end-start<=120&&finalDuration>=.12&&finalDuration<=60.01;
@@ -37,7 +40,7 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
       await source.controller.initialize().timeout(const Duration(seconds:15));
       if(!mounted){await closeSource(source);return;}
       final d=source.controller.value.duration.inMilliseconds/1000;
-      if(d<.24||!d.isFinite){await closeSource(source);setState(()=>note='المقطع أقصر من ربع ثانية أو مدته غير صالحة.');return;}
+      if(d<VipTrimBounds.minimum||!d.isFinite){await closeSource(source);setState(()=>note='المقطع أقصر من ربع ثانية أو مدته غير صالحة.');return;}
       source.controller.addListener(onOriginalTick);
       setState((){original=source;duration=d;end=math.min(d,60.0);});
     }catch(e){await closeSource(source);if(mounted)setState(()=>note='تعذرت معاينة الفيديو. جرّب مقطع MP4 آخر.');}
@@ -54,89 +57,130 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
     unawaited(closeSource(original));unawaited(closeSource(editedPreview));super.dispose();
   }
   String clock(double s){final tenths=(s*10).round();return '${tenths~/600}:${((tenths~/10)%60).toString().padLeft(2,'0')}.${tenths%10}';}
+  void releaseOldAfterFrame(ReelVideoSource? value){
+    if(value!=null)WidgetsBinding.instance.addPostFrameCallback((_)=>unawaited(closeSource(value)));
+  }
   void edit(VoidCallback change){
     if(busy)return;
     final old=editedPreview;
-    if(old!=null)unawaited(closeSource(old));
     final p=original?.controller;
     if(p!=null)unawaited(p.pause().catchError((_){ }));
     setState((){change();editedPreview=null;result=null;note='';});
+    releaseOldAfterFrame(old);
   }
   void reset()=>edit((){
     start=0;end=math.min(duration,60.0);speed=1;rotation=0;zoom=1;volume=1;mirror=false;
     sticker='none';position='top';motion='pulse';
   });
-  Future<void> seekToStart() async {
+  Future<void> seekTrim(bool begin) async {
     final p=original?.controller;if(p==null)return;
-    try{await p.pause();await p.seekTo(Duration(milliseconds:(start*1000).round()));}catch(_){}
+    if(editedPreview!=null)edit((){});
+    final target=begin?start:math.max(start,end-.05);
+    try{await p.pause();await p.seekTo(Duration(milliseconds:(target*1000).round()));}
+    catch(_){if(mounted)setState(()=>note='تعذّر الانتقال إلى موضع القص.');}
+  }
+  void stepTrim(bool begin,double delta){
+    final b=VipTrimBounds(start,end,duration);
+    final next=begin?b.setStart(start+delta):b.setEnd(end+delta);
+    edit((){start=next.start;end=next.end;});
+    unawaited(seekTrim(begin));
+  }
+  void markPosition(bool begin){
+    final controller=original?.controller;if(controller==null)return;
+    // A rendered preview uses output time, so markers are taken from the source only.
+    if(editedPreview!=null){edit((){});unawaited(seekTrim(begin));return;}
+    final at=controller.value.position.inMilliseconds/1000;
+    final b=VipTrimBounds(start,end,duration);
+    final next=begin?b.setStart(at):b.setEnd(at);
+    edit((){start=next.start;end=next.end;});
+    unawaited(seekTrim(begin));
   }
   Future<void> togglePlayback() async {
     final p=active;if(p==null||busy)return;
     try{
       if(p.value.isPlaying){await p.pause();return;}
       final at=p.value.position.inMilliseconds/1000;
-      if(editedPreview==null&&(at<start||at>=end-.01))await p.seekTo(Duration(milliseconds:(start*1000).round()));
-      else if(editedPreview!=null&&p.value.position>=p.value.duration)await p.seekTo(Duration.zero);
+      if(editedPreview==null){
+        if(at<start||at>=end-.08)await p.seekTo(Duration(milliseconds:(start*1000).round()));
+        // Unsupported preview speeds on some WebKit devices must not prevent playback.
+        try{await p.setPlaybackSpeed(speed);}catch(_){}
+        try{await p.setVolume(volume);}catch(_){}
+      }else if(p.value.position>=p.value.duration)await p.seekTo(Duration.zero);
       await p.play();
     }catch(_){if(mounted)setState(()=>note='تعذرت معاينة الفيديو.');}
   }
-  Future<void> render() async {
+  Future<void> render({bool saveDirectly=false}) async {
     if(busy||!valid||original==null)return;
-    setState((){rendering=true;progress=0;note='جارٍ تجهيز معاينة MP4…';});
+    if(saveDirectly&&result!=null){Navigator.pop(context,result);return;}
+    setState((){rendering=true;progress=0;note='جارٍ تجهيز الفيديو المعدّل…';});
     ReelVideoSource? next;
+    Uint8List? saved;
     try{
-      await active?.pause();
+      try{await active?.pause();}catch(_){}
       final bytes=await prepareManualReel(widget.bytes,{
         'start':start,'end':end,'speed':speed,'rotation':rotation,'zoom':zoom,'mirror':mirror,
         'volume':volume,'sticker':sticker,'position':position,'motion':motion,
       },(p){if(mounted)setState(()=>progress=p.clamp(0,1).toDouble());});
       validateReelVideoBytes(bytes);
       if(!mounted)return;
-      next=await createReelVideoSource(bytes);
-      await next.controller.initialize().timeout(const Duration(seconds:15));
-      if(!mounted){await closeSource(next);return;}
-      final old=editedPreview;
-      setState((){editedPreview=next;result=bytes;note='المعاينة جاهزة. احفظها إذا أعجبك التعديل.';});
-      if(old!=null)await closeSource(old);
+      if(saveDirectly){
+        saved=bytes;
+      }else{
+        // Keep the successfully exported MP4 even if this device cannot initialise
+        // a second player; Save can still return the real edited bytes.
+        setState(()=>result=bytes);
+        next=await createReelVideoSource(bytes);
+        await next.controller.initialize().timeout(const Duration(seconds:15));
+        if(!mounted){await closeSource(next);return;}
+        final old=editedPreview;
+        setState((){editedPreview=next;note='المعاينة الجديدة جاهزة. اضغط تشغيل أو حفظ.';});
+        releaseOldAfterFrame(old);
+      }
     }catch(e){
       await closeSource(next);
-      if(mounted)setState(()=>note=e is StateError?'تعذر التعديل: ${e.message}':'تعذر تجهيز المعاينة. جرّب مقطعاً أقصر أو متصفحاً أحدث.');
+      if(mounted)setState(()=>note=result!=null?'تم تجهيز الملف، لكن تعذرت معاينته. يمكنك حفظ الفيديو المعدّل.':
+        e is StateError?'تعذر التعديل: ${e.message}':'تعذر تجهيز الفيديو. جرّب مقطعاً أقصر أو متصفحاً أحدث.');
     }finally{if(mounted)setState(()=>rendering=false);}
+    if(saved!=null&&mounted)Navigator.pop(context,saved);
   }
+  Widget previewPanel(VideoPlayerController controller){
+    final rendered=editedPreview!=null;
+    final panelHeight=math.min(230.0,MediaQuery.sizeOf(context).height*.28);
+    return Column(mainAxisSize:MainAxisSize.min,children:[
+      SizedBox(height:panelHeight,child:Container(color:Colors.black,child:VipManualPreviewFrame(
+        aspectRatio:controller.value.aspectRatio,rotation:rotation,zoom:zoom,mirror:mirror,rendered:rendered,
+        // Recreate the platform video view when its underlying blob/controller changes.
+        child:VideoPlayer(controller,key:ObjectKey(controller)),
+      ))),
+      ValueListenableBuilder<VideoPlayerValue>(key:ObjectKey(controller),valueListenable:controller,builder:(context,value,_)=>Row(
+        mainAxisAlignment:MainAxisAlignment.center,children:[
+          IconButton.filled(onPressed:busy?null:togglePlayback,icon:Icon(value.isPlaying?Icons.pause:Icons.play_arrow),
+            tooltip:rendered?'تشغيل الفيديو المعدّل':'تشغيل الجزء المحدّد'),
+          const SizedBox(width:8),
+          Flexible(child:Text(rendered?'${clock(value.position.inMilliseconds/1000)} / ${clock(value.duration.inMilliseconds/1000)}':
+            'الموضع ${clock(value.position.inMilliseconds/1000)} • الجزء ${clock(start)}–${clock(end)}',textAlign:TextAlign.center)),
+        ],
+      )),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Text(rendered?'معاينة MP4 المعدّل':'معاينة القص والتدوير المباشرة • الستيكر يظهر بعد إنشاء المعاينة',
+        textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:12))),
+    ]);
+  }
+  Widget trimRow(String label,double value,bool begin)=>Row(children:[
+    Expanded(child:Text('$label: ${clock(value)}')),
+    IconButton(onPressed:busy?null:()=>stepTrim(begin,-.5),tooltip:'ناقص نصف ثانية',icon:const Icon(Icons.remove_circle_outline)),
+    IconButton(onPressed:busy?null:()=>stepTrim(begin,.5),tooltip:'زائد نصف ثانية',icon:const Icon(Icons.add_circle_outline)),
+    TextButton(onPressed:busy?null:()=>seekTrim(begin),child:const Text('عرض')),
+  ]);
   Widget heading(String label)=>Padding(padding:const EdgeInsets.only(top:18,bottom:6),child:Text(label,style:const TextStyle(color:gold,fontSize:16,fontWeight:FontWeight.bold)));
   @override Widget build(BuildContext context){
     final controller=active;
     return PopScope(canPop:!busy,child:Scaffold(
       appBar:AppBar(title:const Text('VIP Video Editor • تعديل يدوي')),
-      body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),child:ListView(
-        padding:const EdgeInsets.all(14),children:[
-          if(controller!=null) ...[
-            SizedBox(height:250,child:Container(color:Colors.black,child:Center(
-              child:AspectRatio(aspectRatio:controller.value.aspectRatio,child:VideoPlayer(controller)),
-            ))),
-            ValueListenableBuilder<VideoPlayerValue>(valueListenable:controller,builder:(context,value,_)=>Row(
-              mainAxisAlignment:MainAxisAlignment.center,children:[
-                IconButton.filled(onPressed:busy?null:togglePlayback,icon:Icon(value.isPlaying?Icons.pause:Icons.play_arrow)),
-                const SizedBox(width:10),Text('${clock(value.position.inMilliseconds/1000)} / ${clock(value.duration.inMilliseconds/1000)}'),
-              ],
-            )),
-            Text(editedPreview==null?'معاينة المقطع الأصلي • التعديلات تظهر عند إنشاء المعاينة':'معاينة الفيديو المعدّل',textAlign:TextAlign.center,style:const TextStyle(color:gold)),
-          ],
-          if(loading)const LinearProgressIndicator(),
+      body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),child:Column(children:[
+        if(controller!=null)previewPanel(controller),
+        if(loading)const LinearProgressIndicator(),
+        Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:14,vertical:4),children:[
           if(original!=null)...[
-            heading('✂️ قص الفيديو'),
-            Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('البداية: ${clock(start)}'),Text('النهاية: ${clock(end)}')]),
-            RangeSlider(min:0,max:duration,values:RangeValues(start,end),
-              labels:RangeLabels(clock(start),clock(end)),
-              onChanged:busy?null:(v){if(v.end-v.start>=.24)edit((){start=v.start;end=v.end;});},
-              onChangeEnd:busy?null:(_)=>seekToStart()),
-            Text('المدة النهائية: ${clock(finalDuration)}',textAlign:TextAlign.center,style:TextStyle(color:valid?gold:Colors.redAccent)),
-            if(!valid)const Text('اختر جزءاً صالحاً لا يتجاوز الناتج دقيقة واحدة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.redAccent)),
-            heading('سرعة الفيديو'),
-            Wrap(spacing:6,runSpacing:4,children:[
-              for(final value in speeds)ChoiceChip(label:Text('${value}×'),selected:speed==value,onSelected:busy?null:(_)=>edit(()=>speed=value)),
-            ]),
-            const Text('تتغيّر نبرة الصوت الأصلي مع السرعة.'),
             heading('تدوير و عكس'),
             Wrap(spacing:8,runSpacing:4,children:[
               OutlinedButton.icon(onPressed:busy?null:()=>edit(()=>rotation=(rotation+270)%360),icon:const Icon(Icons.rotate_left),label:const Text('يسار')),
@@ -144,6 +188,31 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
               FilterChip(label:const Text('عكس أفقي'),selected:mirror,onSelected:busy?null:(v)=>edit(()=>mirror=v)),
             ]),
             Text('الدوران: $rotation°'),
+            heading('✂️ قص الفيديو'),
+            trimRow('البداية',start,true),
+            trimRow('النهاية',end,false),
+            RangeSlider(min:0,max:duration,values:RangeValues(start,end),
+              labels:RangeLabels(clock(start),clock(end)),
+              onChangeStart:busy?null:(v){dragStart=v.start;dragEnd=v.end;trimStartHandle=true;},
+              onChanged:busy?null:(v){
+                if(v.end-v.start>=VipTrimBounds.minimum){
+                  trimStartHandle=(v.start-dragStart).abs()>=(v.end-dragEnd).abs();
+                  edit((){start=v.start;end=v.end;});
+                }
+              },
+              onChangeEnd:busy?null:(_)=>seekTrim(trimStartHandle)),
+            Wrap(alignment:WrapAlignment.center,spacing:6,children:[
+              TextButton(onPressed:busy||editedPreview!=null?null:()=>markPosition(true),child:const Text('اجعل الموضع بداية')),
+              TextButton(onPressed:busy||editedPreview!=null?null:()=>markPosition(false),child:const Text('اجعل الموضع نهاية')),
+              TextButton(onPressed:busy?null:()=>seekTrim(true),child:const Text('من البداية')),
+            ]),
+            Text('المدة النهائية: ${clock(finalDuration)}',textAlign:TextAlign.center,style:TextStyle(color:valid?gold:Colors.redAccent)),
+            if(!valid)const Text('اختر جزءاً صالحاً لا يتجاوز الناتج دقيقة واحدة.',textAlign:TextAlign.center,style:TextStyle(color:Colors.redAccent)),
+            heading('سرعة الفيديو'),
+            Wrap(spacing:6,runSpacing:4,children:[
+              for(final value in speeds)ChoiceChip(label:Text('${value}×'),selected:speed==value,onSelected:busy?null:(_)=>edit(()=>speed=value)),
+            ]),
+            const Text('تتغيّر نبرة الصوت الأصلي مع السرعة.'),
             heading('تكبير الفيديو'),
             Row(children:[Expanded(child:Slider(min:1,max:2,value:zoom,onChanged:busy?null:(v)=>edit(()=>zoom=v))),Text('${zoom.toStringAsFixed(1)}×')]),
             heading('مستوى الصوت الأصلي'),
@@ -162,19 +231,26 @@ class _VipManualVideoEditorState extends State<VipManualVideoEditor> {
                   ChoiceChip(label:Text(item.value),selected:motion==item.key,onSelected:busy?null:(_)=>edit(()=>motion=item.key)),
               ]),
             ],
-            const SizedBox(height:14),
-            if(rendering)...[
-              LinearProgressIndicator(value:progress),
-              Text('${(progress*100).round()}%',textAlign:TextAlign.center),
-            ],
-            FilledButton.icon(onPressed:busy||!valid?null:render,icon:const Icon(Icons.movie_filter),label:const Text('إنشاء معاينة التعديل')),
-            OutlinedButton.icon(onPressed:busy||result==null?null:()=>Navigator.pop(context,result),icon:const Icon(Icons.check_circle_outline),label:const Text('حفظ الفيديو المعدّل')),
-            TextButton.icon(onPressed:busy?null:reset,icon:const Icon(Icons.restore),label:const Text('إعادة الإعدادات')),
+            const SizedBox(height:10),
+            TextButton.icon(onPressed:busy?null:(){reset();unawaited(seekTrim(true));},icon:const Icon(Icons.restore),label:const Text('إعادة الإعدادات')),
           ],
-          if(note.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(note,textAlign:TextAlign.center,style:const TextStyle(color:gold))),
-          const Text('التعديل محلي على الجهاز • MP4 حتى 6 MB • لا يتم نشر أي شيء بدون موافقتك.',textAlign:TextAlign.center),
-        ],
-      )))),
+          const SizedBox(height:6),
+          const Text('التعديل محلي على الجهاز • MP4 حتى 6 MB • لا يتم النشر دون موافقتك.',textAlign:TextAlign.center),
+        ])),
+        if(original!=null)Container(
+          padding:const EdgeInsets.fromLTRB(10,6,10,8),
+          color:Theme.of(context).colorScheme.surface,
+          child:Column(mainAxisSize:MainAxisSize.min,children:[
+            if(rendering)LinearProgressIndicator(value:progress),
+            if(note.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Text(note,textAlign:TextAlign.center,style:const TextStyle(color:gold,fontSize:12))),
+            Row(children:[
+              Expanded(child:OutlinedButton.icon(onPressed:busy||!valid?null:()=>render(),icon:const Icon(Icons.play_circle_outline),label:const Text('معاينة MP4'))),
+              const SizedBox(width:8),
+              Expanded(child:FilledButton.icon(onPressed:busy||!valid?null:()=>render(saveDirectly:true),icon:const Icon(Icons.check_circle_outline),label:Text(rendering?'${(progress*100).round()}%':'حفظ التعديل'))),
+            ]),
+          ])),
+        if(original==null&&note.isNotEmpty)Padding(padding:const EdgeInsets.all(12),child:Text(note,textAlign:TextAlign.center,style:const TextStyle(color:gold))),
+      ])))),
     ));
   }
 }

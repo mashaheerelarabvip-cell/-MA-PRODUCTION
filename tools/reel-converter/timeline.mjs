@@ -279,7 +279,7 @@ export async function editReelTimeline(first,second,progress=()=>{},transition='
     if(bytes.length<16||bytes.length>MAX_OUTPUT)fail('الناتج أكبر من 6 MB. اختر مقاطع أقصر.');
     const check=new Input({source:new BufferSource(bytes),formats:[MP4]});inputs.push(check);
     const cv=await check.getPrimaryVideoTrack(),ca=await check.getPrimaryAudioTrack();
-    if(!cv||await cv.getCodec()!=='avc'||(hasAudio&&(!ca||await ca.getCodec()!=='aac'))||Math.abs(await check.computeDuration()-total)>.35)fail('تعذر حفظ الفيديو والصوت بشكل صالح.');
+    if(!cv||await cv.getCodec()!=='avc'||await cv.getDisplayWidth()!==w||await cv.getDisplayHeight()!==h||(hasAudio&&(!ca||await ca.getCodec()!=='aac'))||Math.abs(await check.computeDuration()-total)>.35)fail('تعذر حفظ الفيديو والصوت بشكل صالح.');
     progress(1);return bytes;
   }catch(e){
     if(output&&output.state!=='finalized'&&output.state!=='canceled'){try{await output.cancel();}catch(_){}}

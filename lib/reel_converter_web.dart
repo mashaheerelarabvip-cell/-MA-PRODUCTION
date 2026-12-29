@@ -24,7 +24,7 @@ Future<void>? _loading;
 
 Future<void> _load() async {
   final script = html.ScriptElement()
-    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v9.js').toString()
+    ..src = Uri.parse(html.document.baseUri!).resolve('vip-reel-converter-v10.js').toString()
     ..async = true;
   final ready = Future.any<void>([
     script.onLoad.first.then<void>((_) {}),

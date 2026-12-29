@@ -41,6 +41,10 @@ const offsetTone=await readFile(offsetTonePath);
 const trimPath=fixture+'.trim.mov';
 execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=red:s=240x320:r=15:d=2','-f','lavfi','-i','color=c=blue:s=240x320:r=15:d=2','-f','lavfi','-i','sine=frequency=660:sample_rate=48000','-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[v]','-map','[v]','-map','2:a','-t','4','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',trimPath]);
 const trimFixture=await readFile(trimPath);
+// Asymmetric source: left red, right blue, so both directions can be verified by pixels.
+const rotationPath=fixture+'.rotation.mov';
+execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','color=c=blue:s=240x320:r=15:d=2','-vf','drawbox=x=0:y=0:w=120:h=320:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',rotationPath]);
+const rotationFixture=await readFile(rotationPath);
 const clipColors=['red','lime','yellow','magenta'];
 const colorClips={};
 for(const color of clipColors){
@@ -59,6 +63,7 @@ const server = createServer((req,res) => {
   if (req.url === '/converter.js') { res.setHeader('Content-Type','text/javascript'); res.end(bundle); }
   else if (req.url === '/fixture.mov') { res.end(mov); }
   else if (req.url === '/trim.mov') { res.end(trimFixture); }
+  else if (req.url === '/rotation.mov') { res.end(rotationFixture); }
   else if (req.url.startsWith('/color/')&&clipColors.includes(req.url.slice(7))) { res.end(colorClips[req.url.slice(7)]); }
   else if (req.url === '/still.png') { res.end(still); }
   else if (req.url === '/second.mov') { res.end(second); }
@@ -200,6 +205,32 @@ try {
   assert(toneEnergy(fastPath,990)>2*toneEnergy(fastPath,660),'Fast original audio not retimed');
   assert(toneEnergy(slowPath,330)>2*toneEnergy(slowPath,660),'Slow original audio not retimed');
   console.log('Chrome: manual trim, speed with synced audio, rotation, animated sticker, valid size and guards: PASS');
+  for(const angle of [90,270]){
+    const edited=await page.evaluate(async angle=>{
+      const input=new Uint8Array(await(await fetch('/rotation.mov')).arrayBuffer());
+      const opt={start:.5,end:1.5,speed:1,rotation:angle,zoom:1,mirror:false,volume:1,sticker:'none',position:'top',motion:'none'};
+      const out=await window.vipManualEditVideo(input,()=>{},JSON.stringify(opt));
+      if(out.error)return out;
+      const v=document.createElement('video'),url=URL.createObjectURL(new Blob([out.bytes],{type:'video/mp4'}));
+      try{
+        v.preload='metadata';v.muted=true;v.playsInline=true;
+        await new Promise((resolve,reject)=>{v.onloadedmetadata=resolve;v.onerror=reject;v.src=url;});
+        return {width:v.videoWidth,height:v.videoHeight,duration:v.duration,data:Array.from(out.bytes)};
+      }finally{v.removeAttribute('src');v.load();URL.revokeObjectURL(url);}
+    },angle);
+    assert(!edited.error,edited.error);
+    assert.equal(edited.width,320);assert.equal(edited.height,240);
+    assert(Math.abs(edited.duration-1)<.18);
+    assert(edited.data.length<=MAX_OUTPUT);
+    const file=fixture+'.rotated-'+angle+'.mp4';await writeFile(file,Uint8Array.from(edited.data));
+    const pixels=getFrame(file,.5);
+    const top=Array.from(pixels.subarray((60*320+160)*3,(60*320+160)*3+3));
+    const bottom=Array.from(pixels.subarray((180*320+160)*3,(180*320+160)*3+3));
+    const red=p=>p[0]>150&&p[0]>p[2]+80;
+    const blue=p=>p[2]>150&&p[2]>p[0]+80;
+    assert(angle===90?red(top)&&blue(bottom):blue(top)&&red(bottom),'Wrong rotation direction or unchanged frame: '+angle);
+    console.log('Chrome: decoded actual '+angle+' degree video with 1s trim and correct rotation pixels: PASS');
+  }
   for(const transition of ['fade','zoom','flash','spin','glitch','slide','blur']){
     const result=await page.evaluate(async(transition)=>{
       const first=new Uint8Array(await(await fetch('/fixture.mov')).arrayBuffer());
