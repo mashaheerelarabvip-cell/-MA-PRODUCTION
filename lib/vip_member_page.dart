@@ -72,30 +72,8 @@ class VipMemberPage extends StatelessWidget {
               final bio=d['bio'] as String? ?? '';
               final region=d['region'] as String? ?? '';
               return ListView(padding:const EdgeInsets.all(20),children:[
-                Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(
-                  gradient:const LinearGradient(colors:[Color(0xff4b0b1b),Color(0xff14090e)]),
-                  border:Border.all(color:_gold,width:1.4),borderRadius:BorderRadius.circular(20)),
-                  child:Column(children:[
-                    const Text('بطاقة تعريف مهنية VIP',style:TextStyle(color:_gold,fontSize:18,fontWeight:FontWeight.bold)),
-                    const SizedBox(height:16),
-                    CircleAvatar(radius:56,backgroundImage:image,
-                      onBackgroundImageError:image==null?null:(_,__) {},
-                      child:image==null?const Icon(Icons.person_outline,size:48,color:_gold):null),
-                    const SizedBox(height:12),
-                    Text(name,textAlign:TextAlign.center,style:const TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.bold)),
-                    if(job.isNotEmpty)Text(job,textAlign:TextAlign.center,style:const TextStyle(fontSize:17)),
-                    const SizedBox(height:14),
-                    const Text('رقم تعريفي مختصر'),
-                    SelectableText(vipMemberNumber(uid),textDirection:TextDirection.ltr,style:const TextStyle(color:_gold,fontSize:19,letterSpacing:1)),
-                    const SizedBox(height:14),
-                    QrImageView(data:vipMemberLink(uid),version:QrVersions.auto,size:156,backgroundColor:Colors.white),
-                    const SizedBox(height:8),
-                    const Text('امسح QR لفتح الملف المهني للأعضاء المقبولين فقط',textAlign:TextAlign.center,style:TextStyle(fontSize:12)),
-                    if(mine)TextButton.icon(onPressed:() async {
-                      await Clipboard.setData(ClipboardData(text:vipMemberLink(uid)));
-                      if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم نسخ رابط بطاقتك')));
-                    },icon:const Icon(Icons.copy),label:const Text('نسخ رابط البطاقة')),
-                  ])),
+                Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),
+                  child:_AuroraMemberCard(uid:uid,name:name,job:job,image:image,mine:mine))),
                 const SizedBox(height:20),
                 if(region.isNotEmpty)ListTile(leading:const Icon(Icons.public,color:_gold),title:const Text('البلد / المنطقة'),subtitle:Text(region)),
                 if(bio.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,
@@ -111,6 +89,67 @@ class VipMemberPage extends StatelessWidget {
         }));
   }
 }
+// Premium Aurora styling: a lightweight, local gradient instead of remote assets.
+class _AuroraMemberCard extends StatelessWidget {
+  final String uid,name,job;
+  final ImageProvider? image;
+  final bool mine;
+  const _AuroraMemberCard({required this.uid,required this.name,required this.job,required this.image,required this.mine});
+  @override Widget build(BuildContext context)=>Container(
+    decoration:BoxDecoration(
+      borderRadius:BorderRadius.circular(28),
+      gradient:const SweepGradient(colors:[Color(0xff7d3610),Color(0xffffe8a3),Color(0xffa72b45),Color(0xffe5b963),Color(0xff7d3610)]),
+      boxShadow:const [BoxShadow(color:Color(0x55ab1745),blurRadius:28,spreadRadius:2),BoxShadow(color:Color(0x33ffd78a),blurRadius:14)]),
+    padding:const EdgeInsets.all(1.5),
+    child:ClipRRect(borderRadius:BorderRadius.circular(26),child:Stack(children:[
+      const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+        begin:Alignment.topLeft,end:Alignment.bottomRight,
+        colors:[Color(0xff421025),Color(0xff190b18),Color(0xff09070e),Color(0xff320d26)],
+        stops:[0,.36,.72,1])))),
+      const Positioned(top:-105,left:-100,child:IgnorePointer(child:DecoratedBox(
+        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x88e55067),Color(0x33731d52),Color(0x00731d52)])),
+        child:SizedBox(width:290,height:290)))),
+      const Positioned(bottom:-100,right:-70,child:IgnorePointer(child:DecoratedBox(
+        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x55db8b38),Color(0x337a2f74),Color(0x007a2f74)])),
+        child:SizedBox(width:250,height:250)))),
+      Padding(padding:const EdgeInsets.fromLTRB(22,20,22,18),child:Column(children:[
+        const Icon(Icons.workspace_premium_rounded,color:Color(0xffffdd9b),size:34),
+        const SizedBox(height:4),
+        const Text('MA–PRODUCTION VIP',textDirection:TextDirection.ltr,textAlign:TextAlign.center,
+          style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:Color(0xffffe2a5),letterSpacing:2)),
+        const Text('بطاقة العضوية المهنية',style:TextStyle(color:Color(0xffd7bca6),fontSize:13)),
+        const SizedBox(height:20),
+        Container(padding:const EdgeInsets.all(3),decoration:const BoxDecoration(shape:BoxShape.circle,
+          gradient:SweepGradient(colors:[Color(0xff73311a),Color(0xffffe8a3),Color(0xffb72c54),Color(0xffffd278),Color(0xff73311a)]),
+          boxShadow:[BoxShadow(color:Color(0x77e04c79),blurRadius:18),BoxShadow(color:Color(0x44ffe1a0),blurRadius:8)]),
+          child:CircleAvatar(radius:54,backgroundColor:const Color(0xff2d1223),backgroundImage:image,
+            onBackgroundImageError:image==null?null:(_,__) {},
+            child:image==null?const Icon(Icons.person_outline,size:48,color:_gold):null)),
+        const SizedBox(height:14),
+        Text(name,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xffffe9bd),fontSize:24,fontWeight:FontWeight.bold)),
+        if(job.isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),child:Text(job,textAlign:TextAlign.center,
+          style:const TextStyle(color:Color(0xffe1ccd3),fontSize:16))),
+        const SizedBox(height:18),
+        const Divider(color:Color(0x66e5c477)),
+        const SizedBox(height:10),
+        const Text('رقم العضوية المختصر',style:TextStyle(fontSize:12,color:Color(0xffdbc5bf))),
+        const SizedBox(height:5),
+        SelectableText(vipMemberNumber(uid),textDirection:TextDirection.ltr,textAlign:TextAlign.center,
+          style:const TextStyle(color:Color(0xffffdc96),fontSize:18,fontWeight:FontWeight.w700,letterSpacing:1.1)),
+        const SizedBox(height:18),
+        Container(padding:const EdgeInsets.all(7),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),
+          border:Border.all(color:const Color(0xffffdfa4),width:2)),
+          child:QrImageView(data:vipMemberLink(uid),version:QrVersions.auto,size:142,backgroundColor:Colors.white)),
+        const SizedBox(height:8),
+        const Text('امسح QR لعرض الملف المهني',textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:Color(0xffe1ccd3))),
+        if(mine)TextButton.icon(onPressed:() async {
+          await Clipboard.setData(ClipboardData(text:vipMemberLink(uid)));
+          if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم نسخ رابط بطاقتك')));
+        },icon:const Icon(Icons.copy),label:const Text('نسخ رابط البطاقة')),
+      ]))
+    ])));
+}
+
 class _VipMemberEditor extends StatefulWidget {
   final String uid;
   final Map<String,dynamic> data;
