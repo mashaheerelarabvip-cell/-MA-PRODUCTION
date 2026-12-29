@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null && request.auth.token.email_verified == true; }
+  function admitted() { return signed() && exists(/databases/$(database)/documents/chatAccess/$(request.auth.uid)) && get(/databases/$(database)/documents/chatAccess/$(request.auth.uid)).data.enabled == true; }
+  function admin() { return admitted() && exists(/databases/$(database)/documents/chatAdmins/$(request.auth.uid)) && get(/databases/$(database)/documents/chatAdmins/$(request.auth.uid)).data.enabled == true; }
+  function sanctioned(mode) { return exists(/databases/$(database)/documents/chatSanctions/$(request.auth.uid)) && get(/databases/$(database)/documents/chatSanctions/$(request.auth.uid)).data.mode == mode; }
+  function chatAllowed() { return admitted() && !sanctioned('ban'); }
+  match /chatAdmins/{uid} { allow get: if signed() && request.auth.uid == uid; allow write, list: if false; }
+  match /chatSanctions/{uid} {
+   allow get: if signed() && (request.auth.uid == uid || admin());
+   allow list: if admin();
+   allow create, update: if admin() && uid != request.auth.uid && !exists(/databases/$(database)/documents/chatAdmins/$(uid)) && request.resource.data.keys().hasOnly(['mode']) && request.resource.data.mode in ['ban','mute'];
+   allow delete: if admin();
+  }
+  match /chatBlocks/{uid}/members/{target} {
+   allow read, delete: if signed() && request.auth.uid == uid;
+   allow create, update: if chatAllowed() && request.auth.uid == uid && target != uid && request.resource.data.keys().hasOnly(['blocked']) && request.resource.data.blocked == true;
+  }
+  match /{path=**}/reports/{uid} { allow read: if admin(); }
+  match /users/{userId} {
+   function owner() { return signed() && request.auth.uid == userId; }
+   allow read: if owner();
+   allow create: if owner() && request.resource.data.keys().hasAll(['name','role','verified']) && request.resource.data.keys().hasOnly(['name','role','verified']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80 && request.resource.data.role == 'audience' && request.resource.data.verified == false;
+   allow update: if owner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80;
+   allow delete: if false;
+  }
+  match /chatProfiles/{uid} {
+   allow get: if chatAllowed();
+   allow list: if false;
+   allow create, update: if chatAllowed() && request.auth.uid == uid
+     && request.resource.data.keys().hasAll(['name','photo'])
+     && request.resource.data.keys().hasOnly(['name','photo'])
+     && request.resource.data.name is string
+     && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+     && request.resource.data.photo is string && request.resource.data.photo.size() <= 40000;
+   allow delete: if (signed() && request.auth.uid == uid) || admin();
+  }
+  match /chatAccess/{uid} {
+   allow get: if signed() && request.auth.uid == uid;
+   allow list, write: if false;
+  }
+  function visibleMessage(id) { return id is string && id.size() > 0 && id.size() <= 150 && exists(/databases/$(database)/documents/chatMessages/$(id)) && get(/databases/$(database)/documents/chatMessages/$(id)).data.hidden == false; }
+  match /chatMeta/pin {
+   allow get: if chatAllowed();
+   allow create, update: if chatAllowed() && admin() && request.resource.data.keys().hasOnly(['messageId']) && visibleMessage(request.resource.data.messageId);
+   allow delete: if chatAllowed() && admin();
+  }
+  match /chatMessages/{id}/reactions/{uid} {
+   allow get: if chatAllowed() && visibleMessage(id);
+   allow list: if chatAllowed() && visibleMessage(id) && request.query.limit <= 100;
+   allow create, update: if chatAllowed() && !sanctioned('mute') && request.auth.uid == uid && visibleMessage(id) && request.resource.data.keys().hasOnly(['emoji']) && request.resource.data.emoji in ['❤️','👍','😂','👏'];
+   allow delete: if chatAllowed() && request.auth.uid == uid;
+  }
+  match /chatMessages/{id}/voice/audio {
+   allow get: if chatAllowed() && exists(/databases/$(database)/documents/chatMessages/$(id)) && get(/databases/$(database)/documents/chatMessages/$(id)).data.get('kind','') == 'voice' && (admin() || visibleMessage(id));
+   allow list, update: if false;
+   allow create: if chatAllowed() && !sanctioned('mute')
+     && !exists(/databases/$(database)/documents/chatMessages/$(id))
+     && existsAfter(/databases/$(database)/documents/chatMessages/$(id))
+     && getAfter(/databases/$(database)/documents/chatMessages/$(id)).data.uid == request.auth.uid
+     && getAfter(/databases/$(database)/documents/chatMessages/$(id)).data.kind == 'voice'
+     && getAfter(/databases/$(database)/documents/chatMessages/$(id)).data.hidden == false
+     && request.resource.data.keys().hasOnly(['audio'])
+     && request.resource.data.audio is string
+     && request.resource.data.audio.size() > 60
+     && request.resource.data.audio.size() <= 426728;
+   allow delete: if chatAllowed() && admin();
+  }
+
+  match /chatMessages/{id} {
+   allow get: if chatAllowed() && (admin() || resource.data.hidden == false);
+   allow list: if chatAllowed() && request.query.limit <= 50 && (admin() || resource.data.hidden == false);
+   allow create: if chatAllowed() && !sanctioned('mute') && request.resource.data.keys().hasAll(['uid','text','createdAt','hidden']) && request.resource.data.keys().hasOnly(['uid','text','createdAt','hidden','replyTo','kind']) && (!('kind' in request.resource.data) || (request.resource.data.kind == 'voice' && request.resource.data.text == '🎙️ رسالة صوتية' && existsAfter(/databases/$(database)/documents/chatMessages/$(id)/voice/audio))) && (!('replyTo' in request.resource.data) || visibleMessage(request.resource.data.replyTo)) && request.resource.data.hidden == false && request.resource.data.uid == request.auth.uid && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500 && request.resource.data.createdAt == request.time;
+   allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden']) && request.resource.data.hidden is bool;
+   allow delete: if admin();
+  }
