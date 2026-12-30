@@ -1,7 +1,7 @@
-// VIP PK pilot. MERGE these helpers and match blocks inside the existing
+// VIP PK + weekly league V2. Replace the existing PK fragment in the existing
 // match /databases/{database}/documents, before its closing brace.
 // Keep chat, live, Reels, existing grants and default-deny rules unchanged.
-// One active stage; verified, admitted members only. No currency or rewards.
+// One active stage; verified, admitted members only. No currency or material rewards.
 function pkSigned() {
   return request.auth != null && request.auth.token.email_verified == true;
 }
@@ -48,8 +48,33 @@ function pkRunning(d) {
 function pkPlayers(d) {
   return d.aUid!='' && d.bUid!='' && pkEligible(d.aUid,true) && pkEligible(d.bUid,true);
 }
+function pkResultPath(session) { return /databases/$(database)/documents/vipPkResultsV1/$(session); }
+// A timed-out XO/RPS match or a vote with zero ballots cannot award points.
+function pkArchiveEligible(d) {
+  return d.state=='running' && d.startedAt is timestamp && d.aUid!='' && d.bUid!='' && d.aUid!=d.bUid
+    && ((d.mode=='vote' && d.aScore+d.bScore>0 && (pkComplete(d) || request.time>=d.startedAt+duration.value(d.seconds,'s')))
+      || (d.mode in ['xo','rps'] && pkComplete(d)));
+}
+function pkRpsOutcome(d) {
+  let a=get(pkChoicePath(d.session,d.aUid)).data.choice;
+  let b=get(pkChoicePath(d.session,d.bUid)).data.choice;
+  return a==b?'draw':((a=='rock' && b=='scissors') || (a=='paper' && b=='rock') || (a=='scissors' && b=='paper'))?'a':'b';
+}
+function pkResultOutcome(d) {
+  return d.mode=='vote'?(d.aScore==d.bScore?'draw':d.aScore>d.bScore?'a':'b'):
+    d.mode=='xo'?(pkWin(d.board,'X')?'a':pkWin(d.board,'O')?'b':'draw'):pkRpsOutcome(d);
+}
+function pkResultCreate(session,result) {
+  let d=pkStage();
+  return pkAdmin() && d.session==session && pkArchiveEligible(d)
+    && result.keys().hasAll(['mode','aUid','bUid','aName','bName','startedAt','recordedAt','outcome'])
+    && result.keys().hasOnly(['mode','aUid','bUid','aName','bName','startedAt','recordedAt','outcome'])
+    && result.mode==d.mode && result.aUid==d.aUid && result.bUid==d.bUid
+    && result.aName==d.aName && result.bName==d.bName && result.startedAt==d.startedAt
+    && result.recordedAt==request.time && result.outcome==pkResultOutcome(d);
+}
 function pkNew(d) {
-  return pkAdmin() && pkNewShape(d) && d.state=='waiting' && d.createdAt==request.time && d.startedAt==null
+  return pkAdmin() && pkNewShape(d) && !exists(pkResultPath(d.session)) && d.state=='waiting' && d.createdAt==request.time && d.startedAt==null
     && d.aUid=='' && d.bUid=='' && d.aName=='' && d.bName==''
     && d.aScore is int && d.bScore is int && d.aScore==0 && d.bScore==0 && d.board==pkEmptyBoard() && d.turn=='X' && d.lastMove is int && d.lastMove==-1
     && d.aReady==false && d.bReady==false;
@@ -67,7 +92,7 @@ function pkAdminState(old,d) {
   return pkAdmin() && (
     (pkWaiting(old) && d.diff(old).affectedKeys().hasOnly(['state','startedAt'])
       && d.state=='running' && d.startedAt==request.time && pkPlayers(old))
-    || (old.state in ['waiting','running'] && d.diff(old).affectedKeys().hasOnly(['state']) && d.state=='cancelled'));
+    || (old.state in ['waiting','running'] && !pkArchiveEligible(old) && d.diff(old).affectedKeys().hasOnly(['state']) && d.state=='cancelled'));
 }
 function pkVoteData(d) {
   return d.keys().hasAll(['side','createdAt']) && d.keys().hasOnly(['side','createdAt'])
@@ -117,7 +142,8 @@ function pkRPS(old,d) {
 // the validated initial shape. Evaluate only the applicable transition.
 function pkUpdate(old,d) {
   let affected=d.diff(old).affectedKeys();
-  return (d.session!=old.session && pkNew(d) && !pkWaiting(old) && !pkRunning(old))
+  return (d.session!=old.session && pkNew(d) && !pkWaiting(old) && !pkRunning(old)
+      && (!pkArchiveEligible(old) || existsAfter(pkResultPath(old.session))))
     || (d.session==old.session && (
       (affected.hasAny(['state']) && pkAdminState(old,d))
       || (old.state=='waiting' && !affected.hasAny(['state']) && pkSeatChange(old,d))
@@ -157,4 +183,14 @@ match /vipPkRoundsV1/{session}/choices/{uid} {
   allow get: if pkMember() && pkChoiceGet(session,uid);
   allow list, update, delete: if false;
   allow create: if pkWrite() && uid==request.auth.uid && pkChoiceData(request.resource.data) && pkChoiceCreate(session,uid);
+}
+
+
+// Immutable archive: the stage and protected RPS choices are the only authority.
+// No client writes a points total or changes a recorded match.
+match /vipPkResultsV1/{session} {
+  allow get: if pkMember();
+  allow list: if pkMember() && request.query.limit != null && request.query.limit <= 100;
+  allow create: if pkResultCreate(session,request.resource.data);
+  allow update, delete: if false;
 }

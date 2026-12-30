@@ -4,6 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'vip_pk_games.dart';
+import 'vip_pk_standings.dart';
+import 'vip_pk_league_page.dart';
 import 'vip_solo_games.dart';
 
 const _gold=Color(0xffe5c477);
@@ -32,7 +34,7 @@ class _PkAccess extends StatefulWidget{
 }
 class _PkAccessState extends State<_PkAccess>{
   final db=FirebaseFirestore.instance;
-  late bool solo=widget.initialSolo;
+  late int tab=widget.initialSolo?0:1;
   late final access=db.collection('chatAccess').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
   late final sanction=db.collection('chatSanctions').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
   late final admin=db.collection('chatAdmins').doc(widget.user.uid).snapshots(includeMetadataChanges:true);
@@ -49,11 +51,12 @@ class _PkAccessState extends State<_PkAccess>{
       return Column(children:[
         Padding(padding:const EdgeInsets.fromLTRB(12,12,12,4),child:Wrap(
           alignment:WrapAlignment.center,spacing:10,runSpacing:6,children:[
-            ChoiceChip(label:const Text('🎮 ألعاب فردية مجانية'),selected:solo,onSelected:(_)=>setState(()=>solo=true)),
-            ChoiceChip(label:const Text('🏆 تحديات جماعية PK'),selected:!solo,onSelected:(_)=>setState(()=>solo=false)),
+            ChoiceChip(label:const Text('🎮 ألعاب فردية مجانية'),selected:tab==0,onSelected:(_)=>setState(()=>tab=0)),
+            ChoiceChip(label:const Text('🏆 تحديات جماعية PK'),selected:tab==1,onSelected:(_)=>setState(()=>tab=1)),
+            ChoiceChip(label:const Text('🏅 الدوري والترتيب'),selected:tab==2,onSelected:(_)=>setState(()=>tab=2)),
           ],
         )),
-        Expanded(child:solo?const VipSoloGames():StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:admin,builder:(context,m){
+        Expanded(child:tab==0?const VipSoloGames():tab==2?VipPkLeaguePage(uid:widget.user.uid):StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:admin,builder:(context,m){
           if(m.hasError)return const Center(child:Text('تعذّر التحقق من الصلاحيات.'));
           if(!usable(m))return const Center(child:Text('بانتظار التحقق من الصلاحيات…'));
           return _PkArena(key:ValueKey(widget.user.uid),user:widget.user,admin:m.data!.data()?['enabled']==true&&mode!='mute',muted:mode=='mute');
@@ -81,6 +84,8 @@ class _Round{
   bool waiting(DateTime now)=>state=='waiting'&&left(now)>0;
   bool running(DateTime now)=>state=='running'&&!complete&&left(now)>0;
   bool active(DateTime now)=>waiting(now)||running(now);
+  bool archivable(DateTime now)=>state=='running'&&started!=null&&a.isNotEmpty&&b.isNotEmpty&&a!=b&&
+    (mode=='vote'?aScore+bScore>0&&(complete||left(now)==0):complete);
   bool participant(String uid)=>uid==a||uid==b;
   bool readyFor(String uid)=>uid==a?aReady:uid==b?bReady:false;
 }
@@ -119,6 +124,29 @@ class _PkArenaState extends State<_PkArena>{
   }
   DocumentReference<Map<String,dynamic>> voteDoc(String id)=>db.collection('vipPkRoundsV1').doc(id).collection('votes').doc(uid);
   DocumentReference<Map<String,dynamic>> choiceDoc(String id,String player)=>db.collection('vipPkRoundsV1').doc(id).collection('choices').doc(player);
+  DocumentReference<Map<String,dynamic>> resultDoc(String id)=>db.collection('vipPkResultsV1').doc(id);
+  Future<void> archiveRound(_Round r) async{
+    if(!widget.admin)return;
+    await run(()=>db.runTransaction((tx)async{
+      final d=(await tx.get(stage)).data();
+      if(d==null||d['session']!=r.id)throw StateError('changed');
+      final current=_Round(d);
+      if(!current.archivable(DateTime.now()))throw StateError('not completed');
+      final ref=resultDoc(r.id);
+      if((await tx.get(ref)).exists)return;
+      String? aChoice,bChoice;
+      if(current.mode=='rps'){
+        aChoice=(await tx.get(choiceDoc(r.id,current.a))).data()?['choice'] as String?;
+        bChoice=(await tx.get(choiceDoc(r.id,current.b))).data()?['choice'] as String?;
+      }
+      final outcome=VipPkResult.outcomeFor(mode:current.mode,state:current.state,board:current.board,
+        aScore:current.aScore,bScore:current.bScore,timeFinished:current.left(DateTime.now())==0,
+        aReady:current.aReady,bReady:current.bReady,aChoice:aChoice,bChoice:bChoice);
+      if(outcome==null)throw StateError('no result');
+      tx.set(ref,{'mode':current.mode,'aUid':current.a,'bUid':current.b,'aName':current.aName,
+        'bName':current.bName,'startedAt':d['startedAt'],'recordedAt':FieldValue.serverTimestamp(),'outcome':outcome});
+    }));
+  }
   Future<void> newRound() async {
     if(!widget.admin)return;
     final mode=selected,id=db.collection('vipPkRoundsV1').doc().id;
@@ -208,7 +236,7 @@ class _PkArenaState extends State<_PkArena>{
   String time(int s)=>'${s~/60}:${(s%60).toString().padLeft(2,'0')}';
   Widget card(Widget child)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:child));
   Widget votePanel(_Round r)=>Column(children:[
-    if(!r.running(now))Text(r.state=='cancelled'?'الجولة ملغاة':winner(r,VipPkGames.voteResult(r.aScore,r.bScore)),style:const TextStyle(color:_gold,fontSize:19)),
+    if(!r.running(now))Text(r.state=='cancelled'?'الجولة ملغاة':r.aScore+r.bScore==0?'انتهت بلا أصوات • لا نقاط':winner(r,VipPkGames.voteResult(r.aScore,r.bScore)),style:const TextStyle(color:_gold,fontSize:19)),
     if(r.running(now)&&r.participant(uid))const Text('أنت متنافس. التصويت متاح للجمهور فقط.'),
     if(r.running(now)&&!r.participant(uid))_VoteButtons(key:ValueKey(r.id),ref:voteDoc(r.id),enabled:canWrite,cast:(s)=>vote(r,s)),
     const Text('صوت واحد لكل عضو معتمد • لا هدايا أو مدفوعات'),
@@ -259,6 +287,11 @@ class _PkArenaState extends State<_PkArena>{
     ],
     if(widget.admin&&r.active(now))TextButton(onPressed:canWrite?()=>cancelRound(r):null,child:const Text('إلغاء الجولة')),
   ]));
+  Widget newRoundPanel()=>card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        const Text('فتح جولة جديدة',style:TextStyle(color:_gold,fontSize:18)),
+        for(final item in _modes.entries)RadioListTile<String>(value:item.key,groupValue:selected,onChanged:canWrite?(v)=>setState(()=>selected=v!):null,title:Text(item.value)),
+        FilledButton.icon(onPressed:canWrite?newRound:null,icon:const Icon(Icons.sports_esports),label:const Text('افتح الجولة')),
+      ]));
   @override Widget build(BuildContext context)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:stageStream,builder:(context,s){
     online=s.hasData&&!s.data!.metadata.isFromCache&&!s.data!.metadata.hasPendingWrites;
     if(s.hasError)return const Center(child:Padding(padding:EdgeInsets.all(20),child:Text('لم يتم تفعيل قواعد VIP PK في Firebase بعد أو تعذّر الوصول. تواصل مع الإدارة.',textAlign:TextAlign.center)));
@@ -272,15 +305,39 @@ class _PkArenaState extends State<_PkArena>{
       if(widget.muted)const Text('المشاركة موقوفة لهذا الحساب. يمكنك المشاهدة فقط.',textAlign:TextAlign.center),
       if(r!=null)roundPanel(r),
       if(r==null&&!widget.admin)card(const Text('لا توجد جولة حالياً. انتظر الإدارة لتفتح ساحة اللعب.',textAlign:TextAlign.center)),
-      if(widget.admin&&(r==null||!r.active(now)))card(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        const Text('فتح جولة جديدة',style:TextStyle(color:_gold,fontSize:18)),
-        for(final item in _modes.entries)RadioListTile<String>(value:item.key,groupValue:selected,onChanged:canWrite?(v)=>setState(()=>selected=v!):null,title:Text(item.value)),
-        FilledButton.icon(onPressed:canWrite?newRound:null,icon:const Icon(Icons.sports_esports),label:const Text('افتح الجولة')),
-      ])),
+      if(r!=null&&r.archivable(now))_PkArchivePanel(key:ValueKey(r.id),ref:resultDoc(r.id),
+        admin:widget.admin,enabled:canWrite,archive:()=>archiveRound(r!),nextRound:widget.admin?newRoundPanel():null)
+      else if(widget.admin&&(r==null||!r.active(now)))newRoundPanel(),
       if(busy)const LinearProgressIndicator(),
       if(message.isNotEmpty)Text(message,textAlign:TextAlign.center,style:const TextStyle(color:_gold)),
       const SizedBox(height:12),
       const Text('تجربة ألعاب مستقلة عن البث المباشر. لا تحويل نقاط إلى أموال أو مراهنات.',textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:Colors.white70)),
+    ])));
+  });
+}
+class _PkArchivePanel extends StatefulWidget{
+  final DocumentReference<Map<String,dynamic>> ref;
+  final bool admin,enabled;
+  final VoidCallback archive;
+  final Widget? nextRound;
+  const _PkArchivePanel({super.key,required this.ref,required this.admin,required this.enabled,required this.archive,this.nextRound});
+  @override State<_PkArchivePanel> createState()=>_PkArchivePanelState();
+}
+class _PkArchivePanelState extends State<_PkArchivePanel>{
+  late final stream=widget.ref.snapshots(includeMetadataChanges:true);
+  @override Widget build(BuildContext context)=>StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:stream,builder:(context,s){
+    if(s.hasError)return Column(children:[
+      const Text('الدوري غير متاح حالياً. تأكّد من تفعيل قواعده في Firebase.',textAlign:TextAlign.center),
+      if(widget.nextRound!=null)widget.nextRound!,
+    ]);
+    if(!s.hasData||s.data!.metadata.isFromCache||s.data!.metadata.hasPendingWrites)return const LinearProgressIndicator();
+    if(s.data!.exists)return Column(children:[
+      const Text('✓ تم اعتماد النتيجة وإضافتها للدوري',style:TextStyle(color:_gold),textAlign:TextAlign.center),
+      if(widget.nextRound!=null)widget.nextRound!,
+    ]);
+    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+      const Text('بانتظار اعتماد نتيجة الجولة من الإدارة',textAlign:TextAlign.center),
+      if(widget.admin)FilledButton.icon(onPressed:widget.enabled?widget.archive:null,icon:const Icon(Icons.verified),label:const Text('اعتماد النتيجة وإضافتها للدوري')),
     ])));
   });
 }
@@ -322,3 +379,4 @@ class _RpsResultState extends State<_RpsResult>{
     ]);
   });
 }
+

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { initializeTestEnvironment,assertSucceeds,assertFails } from '@firebase/rules-unit-testing';
-import { doc,setDoc,updateDoc,getDoc,getDocs,collection,serverTimestamp,writeBatch,Timestamp } from 'firebase/firestore';
+import { doc,setDoc,updateDoc,getDoc,getDocs,collection,serverTimestamp,writeBatch,Timestamp,query,limit,deleteDoc } from 'firebase/firestore';
 const fragment=fs.readFileSync('../../firebase/vip_pk.rules.txt','utf8');
 const env=await initializeTestEnvironment({projectId:'demo-vip-pk',firestore:{rules:"rules_version = '2'; service cloud.firestore { match /databases/{database}/documents {"+fragment+"\nmatch /{document=**} {allow read,write: if false;}\n}}" }});
 const user=(id,verified=true)=>env.authenticatedContext(id,{email_verified:verified}).firestore();
@@ -9,6 +9,12 @@ const stage=db=>doc(db,'vipPkArenaV1','stage');
 const vote=(db,id,uid)=>doc(db,'vipPkRoundsV1',id,'votes',uid);
 const choice=(db,id,uid)=>doc(db,'vipPkRoundsV1',id,'choices',uid);
 const tick=()=>serverTimestamp();
+const resultRef=(db,id)=>doc(db,'vipPkResultsV1',id);
+const archive=async(db,id,outcome,overrides={})=>{
+  const d=(await getDoc(stage(admin))).data();
+  return setDoc(resultRef(db,id),{mode:d.mode,aUid:d.aUid,bUid:d.bUid,aName:d.aName,bName:d.bName,
+    startedAt:d.startedAt,recordedAt:tick(),outcome,...overrides});
+};
 const round=(id,mode)=>({session:id,mode,state:'waiting',createdAt:tick(),startedAt:null,seconds:{vote:120,xo:180,rps:60}[mode],aUid:'',aName:'',bUid:'',bName:'',aScore:0,bScore:0,board:Array(9).fill(''),turn:'X',lastMove:-1,aReady:false,bReady:false});
 const v='V'.repeat(20),x='X'.repeat(20),r='R'.repeat(20),n='N'.repeat(20);
 const join=(db,side,uid)=>updateDoc(stage(db),{[side+'Uid']:uid,[side+'Name']:uid});
@@ -42,6 +48,7 @@ try{
   await assertFails(join(carol,'b','carol'));await assertFails(updateDoc(stage(alice),{state:'running',startedAt:tick()}));
   await assertSucceeds(start());
   await assertFails(setDoc(stage(admin),round(x,'xo'))); // cannot replace an active round
+  await assertFails(archive(admin,v,'draw'));
   await assertFails(updateDoc(stage(carol),{aScore:100}));
   await assertFails(setDoc(vote(carol,v,'carol'),{side:'a',createdAt:tick()}));
   await assertFails(cast(alice,'alice',v,'a',{aScore:1}));
@@ -58,7 +65,27 @@ try{
   const result=(await getDoc(stage(alice))).data();if(result.aScore!==1||result.bScore!==1)throw new Error('score invalid');
   await env.withSecurityRulesDisabled(ctx=>updateDoc(stage(ctx.firestore()),{startedAt:Timestamp.fromMillis(Date.now()-125000)}));
   await assertFails(cast(admin,'admin',v,'a',{aScore:2}));
-  console.log('Expired vote -> XO');
+  console.log('Expired vote: archive before rollover');
+  await assertFails(setDoc(stage(admin),round(x,'xo')));
+  await assertFails(updateDoc(stage(admin),{state:'cancelled'}));
+  await assertFails(archive(alice,v,'draw'));
+  await assertFails(archive(muted,v,'draw'));
+  await assertFails(archive(admin,v,'a'));
+  await assertFails(archive(admin,v,'draw',{aName:'fake'}));
+  await assertFails(archive(admin,v,'draw',{points:1000}));
+  await assertFails(archive(admin,n,'draw'));
+  await assertSucceeds(archive(admin,v,'draw'));
+  await assertFails(archive(admin,v,'draw'));
+  await assertFails(updateDoc(resultRef(admin,v),{outcome:'a'}));
+  await assertFails(deleteDoc(resultRef(admin,v)));
+  await assertSucceeds(getDoc(resultRef(alice,v)));
+  await assertFails(getDoc(resultRef(outsider,v)));
+  await assertFails(getDoc(resultRef(banned,v)));
+  await assertFails(getDoc(resultRef(unverified,v)));
+  await assertFails(getDocs(collection(alice,'vipPkResultsV1')));
+  await assertFails(getDocs(query(collection(alice,'vipPkResultsV1'),limit(101))));
+  await assertSucceeds(getDocs(query(collection(alice,'vipPkResultsV1'),limit(100))));
+  await assertFails(getDocs(query(collection(outsider,'vipPkResultsV1'),limit(100))));
   await assertSucceeds(setDoc(stage(admin),round(x,'xo')));
   await assertSucceeds(join(alice,'a','alice'));await assertSucceeds(join(bob,'b','bob'));await assertSucceeds(start());
   board=Array(9).fill('');
@@ -70,6 +97,10 @@ try{
   }
   await assertFails(updateDoc(stage(bob),move(bob,5,'O')));
   console.log('XO winner -> RPS');
+  await assertFails(setDoc(stage(admin),round(r,'rps')));
+  await assertFails(archive(admin,x,'draw'));
+  await assertFails(archive(admin,x,'b'));
+  await assertSucceeds(archive(admin,x,'a'));
   await assertSucceeds(setDoc(stage(admin),round(r,'rps')));
   await assertSucceeds(join(alice,'a','alice'));await assertSucceeds(join(bob,'b','bob'));await assertSucceeds(start());
   await assertFails(setDoc(choice(alice,r,'alice'),{choice:'rock',createdAt:tick()}));
@@ -86,8 +117,16 @@ try{
   await assertFails(getDocs(collection(admin,'vipPkRoundsV1',r,'choices')));
   await assertFails(updateDoc(choice(alice,r,'alice'),{choice:'paper'}));
   console.log('RPS completion -> new vote');
+  await assertFails(setDoc(stage(admin),round(n,'vote')));
+  await assertFails(archive(admin,r,'b'));
+  await assertSucceeds(archive(admin,r,'a'));
+  await assertFails(setDoc(stage(admin),round(v,'vote')));
   await assertSucceeds(setDoc(stage(admin),round(n,'vote')));
   await assertFails(getDoc(choice(carol,r,'bob')));
+  await assertSucceeds(join(alice,'a','alice'));await assertSucceeds(join(bob,'b','bob'));await assertSucceeds(start());
+  await env.withSecurityRulesDisabled(ctx=>updateDoc(stage(ctx.firestore()),{startedAt:Timestamp.fromMillis(Date.now()-125000)}));
+  await assertFails(archive(admin,n,'draw'));
   await assertSucceeds(updateDoc(stage(admin),{state:'cancelled'}));
-  console.log('VIP PK: verified membership, one ballot, atomic scores, timeout, fair XO moves, sealed RPS choices, administration and isolation: PASS');
+  console.log('VIP PK: verified membership, one ballot, atomic scores, timeout, fair XO moves, sealed RPS choices, administration, immutable weekly results and isolation: PASS');
 }finally{await env.cleanup();}
+
