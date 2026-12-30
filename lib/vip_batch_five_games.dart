@@ -14,7 +14,7 @@ Widget _reset(VoidCallback onPressed)=>Padding(padding:const EdgeInsets.only(top
   onPressed:onPressed,icon:const Icon(Icons.refresh),label:const Text('لعبة جديدة')));
 Widget _grid(int n,Widget Function(int) cell)=>Directionality(textDirection:TextDirection.ltr,
   child:AspectRatio(aspectRatio:1,child:Column(children:[
-    for(int r=0;r<n;r++)Expanded(child:Row(children:[for(int c=0;c<n;c++)Expanded(child:cell(r*n+c))]))
+    for(int r=0;r<n;r++)Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(int c=0;c<n;c++)Expanded(child:cell(r*n+c))]))
   ])));
 
 Widget _playingCard(SoloCard? c,{Key? key,bool selected=false,String empty='—',VoidCallback? tap,double height=47})=>
@@ -180,8 +180,8 @@ class _VipPipesGameState extends State<VipPipesGame>{
       _note(game.won?'🏆 وصل الماء!':'الحركات: ${game.moves}'),
       const Align(alignment:Alignment.centerLeft,child:Text('↘ مدخل الماء',style:TextStyle(color:Colors.lightBlueAccent))),
       _grid(5,(i)=>Padding(padding:const EdgeInsets.all(1),child:Material(
-        borderRadius:BorderRadius.circular(5),color:_rose,child:InkWell(key:ValueKey('pipe-cell-$i'),
-          onTap:()=>setState(()=>game.turn(i)),child:CustomPaint(painter:_PipePainter(game.masks[i],flow.contains(i),i==0||i==24)))))),
+        borderRadius:BorderRadius.circular(5),color:_rose,child:GestureDetector(key:ValueKey('pipe-cell-$i'),behavior:HitTestBehavior.opaque,
+          onTap:()=>setState(()=>game.turn(i)),child:CustomPaint(painter:_PipePainter(game.masks[i],flow.contains(i),i==0||i==24),child:const SizedBox.expand()))))),
       const Align(alignment:Alignment.centerRight,child:Text('مخرج الماء ↗',style:TextStyle(color:Colors.lightBlueAccent))),
       _reset(()=>setState(()=>game=VipPipes.start(rng)))
     ]);
