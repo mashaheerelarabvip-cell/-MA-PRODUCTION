@@ -83,7 +83,13 @@ void main(){
     expect(scrollbar.scrollbarOrientation,ScrollbarOrientation.right);
     expect(scrollbar.controller, isNotNull);
     final before=scrollbar.controller!.offset;
-    await t.dragFrom(const Offset(355,70),const Offset(0,260));
+    // Match the framework's real touch sequence: let the zero-duration
+    // thumb press recognizer accept before sending drag movement.
+    final finger=await t.startGesture(const Offset(357,65));
+    await t.pump(const Duration(milliseconds:100));
+    await finger.moveBy(const Offset(0,260));
+    await t.pump();
+    await finger.up();
     await t.pumpAndSettle();
     expect(scrollbar.controller!.offset,greaterThan(before));
     expect(t.takeException(),isNull);

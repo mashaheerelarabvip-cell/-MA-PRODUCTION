@@ -3,6 +3,7 @@ import 'package:arab_vip/vip_arcade_logic.dart';
 import 'package:arab_vip/vip_arcade_games.dart';
 import 'package:arab_vip/vip_solo_games.dart';
 import 'package:flutter/material.dart';
+import 'package:arab_vip/vip_scroll_behavior.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -102,7 +103,7 @@ void main() {
     tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),home:const Scaffold(body:VipSoloGames())));
+    await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),scrollBehavior:const VipScrollBehavior(),home:const Scaffold(body:VipSoloGames())));
     for(final id in ['xo','rps','fish','memory','puzzle','snake','race','basket','penalty','adventure','chess','table','pool','draughts','four','domino','sudoku','mines','bricks','bowling','solitaire','hockey','words','match','pipes','paddle','space','blocks','bike','brain']) {
       final tile=find.byKey(ValueKey('solo-tab-$id'));
       await tester.ensureVisible(tile);
