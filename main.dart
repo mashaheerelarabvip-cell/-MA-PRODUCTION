@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'dart:typed_data';
 import 'package:record/record.dart';
 import 'vip_photo_editor.dart';
+import 'vip_scroll_behavior.dart';
 import 'vip_chat_photos.dart';
 import 'vip_member_page.dart';
 import 'news.dart';
@@ -113,6 +114,7 @@ class VIP extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scrollBehavior: const VipScrollBehavior(),
       debugShowCheckedModeBanner: false,
       title: 'مشاهير العرب VIP',
       locale: const Locale('ar'),
