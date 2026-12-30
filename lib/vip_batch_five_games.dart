@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'vip_batch_five_cards.dart';
 import 'vip_batch_five_puzzles.dart';
 import 'vip_hockey.dart';
@@ -219,15 +220,36 @@ class _VipHockeyGameState extends State<VipHockeyGame>{
     });
   }
   void aim(Offset p,double width){
-    setState(()=>game.aim(p.dx/width*VipHockey.width,p.dy/width*VipHockey.width));
+    if(width>0)setState(()=>game.aim(p.dx/width*VipHockey.width,p.dy/width*VipHockey.width));
   }
   @override void dispose(){timer?.cancel();super.dispose();}
   @override Widget build(BuildContext context)=>Column(mainAxisSize:MainAxisSize.min,children:[
-    _head('🏒 هوكي الطاولة'),_note('حرّك المضرب الذهبي باللمس والسحب. أول لاعب يسجّل 5 أهداف يفوز.'),
-    _note(game.ended?(game.won?'🏆 ربحت!':'فاز الكمبيوتر'):'أنت ${game.player}  |  ${game.computer} الكمبيوتر'),
-    LayoutBuilder(builder:(context,c)=>GestureDetector(key:const ValueKey('hockey-field'),behavior:HitTestBehavior.opaque,
-      onTapDown:(d)=>aim(d.localPosition,c.maxWidth),onPanUpdate:(d)=>aim(d.localPosition,c.maxWidth),
-      child:AspectRatio(aspectRatio:VipHockey.width/VipHockey.height,child:CustomPaint(painter:_HockeyPainter(game))))),
+    _head('🏒 هوكي الطاولة'),
+    Wrap(key:const ValueKey('hockey-score'),alignment:WrapAlignment.center,spacing:14,runSpacing:4,children:[
+      Text('أنت: ${game.player}',style:const TextStyle(color:_gold,fontSize:18,fontWeight:FontWeight.bold)),
+      Text('الكمبيوتر: ${game.computer}',style:const TextStyle(color:Colors.pinkAccent,fontSize:18,fontWeight:FontWeight.bold)),
+    ]),
+    if(game.ended)_note(game.won?'🏆 ربحت!':'فاز الكمبيوتر'),
+    _note('اسحب المضرب الذهبي في النصف السفلي. الهدف: 5 نقاط.'),
+    LayoutBuilder(builder:(context,c){
+      final width=min(c.maxWidth,MediaQuery.sizeOf(context).height*.43*VipHockey.width/VipHockey.height);
+      final height=width*VipHockey.height/VipHockey.width;
+      return Center(child:SizedBox(key:const ValueKey('hockey-field'),width:width,height:height,child:Stack(children:[
+        Positioned.fill(child:CustomPaint(painter:_HockeyPainter(game))),
+        // The lower half owns the drag immediately so the parent page cannot steal the player's movement.
+        Positioned(left:0,right:0,bottom:0,height:height/2,child:RawGestureDetector(
+          behavior:HitTestBehavior.opaque,
+          gestures:<Type,GestureRecognizerFactory>{
+            EagerGestureRecognizer:GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+              ()=>EagerGestureRecognizer(),(recognizer){}),
+          },
+          child:Listener(behavior:HitTestBehavior.opaque,
+            onPointerDown:(e)=>aim(e.localPosition+Offset(0,height/2),width),
+            onPointerMove:(e)=>aim(e.localPosition+Offset(0,height/2),width),
+          ),
+        )),
+      ])));
+    }),
     const SizedBox(height:10),
     FilledButton(key:const ValueKey('hockey-start'),onPressed:game.ended?null:toggle,child:Text(active?'إيقاف مؤقت':'ابدأ اللعب')),
     _reset(()=>setState((){timer?.cancel();active=false;game=VipHockey();}))
@@ -251,3 +273,4 @@ class _HockeyPainter extends CustomPainter{
   }
   @override bool shouldRepaint(covariant _HockeyPainter old)=>true;
 }
+

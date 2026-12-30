@@ -7,6 +7,15 @@ class VipHockey {
   double x=150,y=175,vx=2.1,vy=3.3;
   double px=150,py=310,bx=150,by=45,targetX=150,targetY=310;
   int player=0,computer=0;
+  int _nearWallFrames=0,_stalledFrames=0;
+  double _anchorX=150,_anchorY=175;
+  void _recover(){
+    // Neutral centre restart, no point awarded for a trapped puck.
+    x=width/2;y=height/2;vx=2.4;vy=3.8;
+    px=150;py=310;bx=150;by=45;
+    _nearWallFrames=0;_stalledFrames=0;
+    _anchorX=x;_anchorY=y;
+  }
   bool get ended=>player>=5||computer>=5;
   bool get won=>player>=5;
   void aim(double a,double b){
@@ -28,13 +37,16 @@ class VipHockey {
   void _serve(bool playerGoal){
     x=150;y=175;vx=playerGoal?-2.4:2.4;vy=playerGoal?3.4:-3.4;
     px=150;py=310;bx=150;by=45;targetX=150;targetY=310;
+    _nearWallFrames=0;_stalledFrames=0;_anchorX=x;_anchorY=y;
   }
   void step(){
     if(ended)return;
     final nextPx=_toward(px,targetX,12),nextPy=_toward(py,targetY,12);
     // Opponent stays on its own half and intentionally reacts more slowly.
-    final nextBx=_toward(bx,x.clamp(malletRadius,width-malletRadius).toDouble(),5);
-    final nextBy=_toward(by,y<height/2?y.clamp(25.0,135.0).toDouble():57,3.7);
+    // Move away from a puck pinned near the top rail instead of following it into the wall.
+    final retreat=y<24 && (x<65||x>235);
+    final nextBx=_toward(bx,retreat?150:x.clamp(malletRadius,width-malletRadius).toDouble(),5);
+    final nextBy=_toward(by,retreat?85:y<height/2?y.clamp(35.0,135.0).toDouble():57,3.7);
     final pvx=nextPx-px,pvy=nextPy-py,bvx=nextBx-bx,bvy=nextBy-by;
     for(int i=0;i<4;i++){
       px+=pvx/4;py+=pvy/4;bx+=bvx/4;by+=bvy/4;
@@ -50,6 +62,13 @@ class VipHockey {
     }
     vx*=.997;vy*=.997;
     final speed=sqrt(vx*vx+vy*vy);
-    if(speed<.7){vx=1.1;vy=y<height/2?1.6:-1.6;}
+    if(speed<.7){vx=x<width/2?1.4:-1.4;vy=y<height/2?1.8:-1.8;}
+    final nearWall=x<20||x>width-20||y<20||y>height-20;
+    _nearWallFrames=nearWall?_nearWallFrames+1:0;
+    final dx=x-_anchorX,dy=y-_anchorY;
+    if(dx*dx+dy*dy>25*25){_anchorX=x;_anchorY=y;_stalledFrames=0;}
+    else{_stalledFrames++;}
+    if(_nearWallFrames>=90||_stalledFrames>=100||!x.isFinite||!y.isFinite){_recover();}
   }
 }
+
