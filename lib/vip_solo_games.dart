@@ -8,6 +8,7 @@ import 'vip_board_games.dart';
 import 'vip_batch_four_games.dart';
 import 'vip_batch_five_games.dart';
 import 'vip_batch_six_games.dart';
+import 'vip_batch_seven_games.dart';
 
 const _gold = Color(0xffe5c477);
 const _panel = Color(0xff260d15);
@@ -53,6 +54,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
     ('blocks','🧩','ترتيب المكعبات','رتّب القطع'),
     ('bike','🏍️','سباق الدراجات','تحدّي المنعطفات'),
     ('brain','🧠','تحدّي الذكاء','مسائل حسابية'),
+    ('mini-golf','⛳','ميني غولف','تحكّم بالاتجاه والقوة'),
+    ('light-maze','💡','متاهة الضوء','اعثر على المخرج'),
+    ('ring-toss','⭕','رمي الحلقات','تحدّي التوقيت'),
+    ('word-build','🔤','تركيب الكلمات','رتّب الحروف العربية'),
+    ('sequence','✨','ذاكرة التسلسل','احفظ ترتيب الأضواء'),
   ];
 
   Widget gameWidget(String id) => switch (id) {
@@ -85,6 +91,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
     'blocks' => const VipBlocksGame(),
     'bike' => const VipBikeGame(),
     'brain' => const VipBrainGame(),
+    'mini-golf' => const VipMiniGolfGame(),
+    'light-maze' => const VipLightMazeGame(),
+    'ring-toss' => const VipRingTossGame(),
+    'word-build' => const VipWordBuildGame(),
+    'sequence' => const VipSequenceGame(),
     _ => const _SoloXo(),
   };
 
@@ -370,4 +381,5 @@ class _Score extends StatelessWidget {
     children: [Text('🏆 فوز $wins'), Text('خسارة $losses'), Text('تعادل $draws')],
   );
 }
+
 
