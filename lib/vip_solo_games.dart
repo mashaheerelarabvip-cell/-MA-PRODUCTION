@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'vip_pk_games.dart';
 import 'vip_solo_logic.dart';
 import 'vip_arcade_games.dart';
+import 'vip_board_games.dart';
 
 const _gold = Color(0xffe5c477);
 const _panel = Color(0xff260d15);
@@ -29,6 +30,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
     ('basket','🏀','كرة السلة','تحدّي التصويب'),
     ('penalty','⚽','ضربات الجزاء','واجه الحارس'),
     ('adventure','💎','رحلة الكنز','مغامرة وقفز'),
+    ('chess','♟️','الشطرنج','ضد الكمبيوتر'),
+    ('table','🎲','طاولة الزهر','ضد الكمبيوتر'),
+    ('pool','🎱','البلياردو','تدريب فردي'),
+    ('draughts','⚪','الداما','ضد الكمبيوتر'),
+    ('four','🔴','أربعة على خط','ضد الكمبيوتر'),
   ];
 
   Widget gameWidget(String id) => switch (id) {
@@ -41,6 +47,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
     'basket' => const ArcadeBasketGame(),
     'penalty' => const ArcadePenaltyGame(),
     'adventure' => const ArcadeAdventureGame(),
+    'chess' => const VipChessGame(),
+    'table' => const VipTableGame(),
+    'pool' => const VipPoolGame(),
+    'draughts' => const VipDraughtsGame(),
+    'four' => const VipFourGame(),
     _ => const _SoloXo(),
   };
 

@@ -97,13 +97,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('all ten library cards open a real game and return', (tester) async {
+  testWidgets('all fifteen library cards open a real game and return', (tester) async {
     tester.view.physicalSize=const Size(390,844);
     tester.view.devicePixelRatio=1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),home:const Scaffold(body:VipSoloGames())));
-    for(final id in ['xo','rps','fish','memory','puzzle','snake','race','basket','penalty','adventure']) {
+    for(final id in ['xo','rps','fish','memory','puzzle','snake','race','basket','penalty','adventure','chess','table','pool','draughts','four']) {
       final tile=find.byKey(ValueKey('solo-tab-$id'));
       await tester.ensureVisible(tile);
       await tester.pumpAndSettle();
