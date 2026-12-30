@@ -6,6 +6,7 @@ import 'vip_solo_logic.dart';
 import 'vip_arcade_games.dart';
 import 'vip_board_games.dart';
 import 'vip_batch_four_games.dart';
+import 'vip_batch_five_games.dart';
 
 const _gold = Color(0xffe5c477);
 const _panel = Color(0xff260d15);
@@ -41,6 +42,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
     ('mines','🧩','كشف الألغام','لغز ومنطق'),
     ('bricks','🧱','تكسير المكعبات','تحكّم بالكرة'),
     ('bowling','🎳','البولينغ','تحدّي التصويب'),
+    ('solitaire','🃏','سوليتير','رتّب الورق'),
+    ('hockey','🏒','هوكي الطاولة','ضد الكمبيوتر'),
+    ('words','🔎','البحث عن الكلمات','لغز عربي'),
+    ('match','🎨','مطابقة الألوان','تحدّي التطابق'),
+    ('pipes','🔧','توصيل الأنابيب','لغز ومنطق'),
   ];
 
   Widget gameWidget(String id) => switch (id) {
@@ -63,6 +69,11 @@ class _VipSoloGamesState extends State<VipSoloGames> {
     'mines' => const VipMinesGame(),
     'bricks' => const VipBricksGame(),
     'bowling' => const VipBowlingGame(),
+    'solitaire' => const VipSolitaireGame(),
+    'hockey' => const VipHockeyGame(),
+    'words' => const VipWordsGame(),
+    'match' => const VipMatchGame(),
+    'pipes' => const VipPipesGame(),
     _ => const _SoloXo(),
   };
 
