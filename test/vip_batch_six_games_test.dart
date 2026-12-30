@@ -77,15 +77,17 @@ void main(){
     await t.tap(f);await t.pump();
   }
   testWidgets('vertical gold scrollbar shows on touch RTL and scrolls by dragging',(t)async{
-    await mount(t,Column(children:List.generate(40,(i)=>SizedBox(height:55,child:Text('Item $i')))));
+    await mount(t,SizedBox(width:double.infinity,child:Column(children:List.generate(40,(i)=>SizedBox(height:55,child:Text('Item $i'))))));
     final scrollbar=t.widget<RawScrollbar>(find.byType(RawScrollbar).first);
     expect(scrollbar.thumbVisibility,true);expect(scrollbar.interactive,true);
     expect(scrollbar.scrollbarOrientation,ScrollbarOrientation.right);
     expect(scrollbar.controller, isNotNull);
     final before=scrollbar.controller!.offset;
+    expect(scrollbar.controller!.position.maxScrollExtent,greaterThan(0));
+    final rect=t.getRect(find.byType(RawScrollbar).first);
     // Match the framework's real touch sequence: let the zero-duration
     // thumb press recognizer accept before sending drag movement.
-    final finger=await t.startGesture(const Offset(357,65));
+    final finger=await t.startGesture(Offset(rect.right-3,rect.top+30));
     await t.pump(const Duration(milliseconds:100));
     await finger.moveBy(const Offset(0,260));
     await t.pump();
