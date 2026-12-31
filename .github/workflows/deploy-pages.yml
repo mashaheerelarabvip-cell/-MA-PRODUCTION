@@ -33,7 +33,7 @@ jobs:
           flutter create --platforms=web --project-name arab_vip .
           flutter pub get
       - name: Verify MP4 file selection validation
-        run: flutter test test/reel_video_validation_test.dart test/reel_photo_filters_test.dart test/vip_manual_preview_test.dart test/vip_pk_games_test.dart test/vip_pk_standings_test.dart test/vip_admission_policy_test.dart test/vip_chat_photos_test.dart test/vip_solo_games_test.dart test/vip_arcade_games_test.dart test/vip_board_games_test.dart test/vip_batch_four_games_test.dart test/vip_batch_five_games_test.dart test/vip_batch_six_games_test.dart test/vip_batch_seven_games_test.dart
+        run: flutter test test/reel_video_validation_test.dart test/reel_photo_filters_test.dart test/vip_manual_preview_test.dart test/vip_pk_games_test.dart test/vip_pk_standings_test.dart test/vip_admission_policy_test.dart test/vip_member_card_test.dart test/vip_aurora_luxury_test.dart test/vip_chat_photos_test.dart test/vip_solo_games_test.dart test/vip_arcade_games_test.dart test/vip_board_games_test.dart test/vip_batch_four_games_test.dart test/vip_batch_five_games_test.dart test/vip_batch_six_games_test.dart test/vip_batch_seven_games_test.dart
       - name: Build and test local video converter
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:record/record.dart';
 import 'vip_photo_editor.dart';
 import 'vip_scroll_behavior.dart';
+import 'vip_aurora_luxury.dart';
 import 'vip_chat_photos.dart';
 import 'vip_member_page.dart';
 import 'vip_admission_page.dart';
@@ -37,7 +38,7 @@ Future<void> main() async {
   runApp(const VIP());
 }
 
-const gold = Color(0xffe5c477);
+const gold = VipAuroraLuxury.gold;
 const wine = Color(0xff710b20);
 const ink = Color(0xff14090e);
 
@@ -54,10 +55,7 @@ class _AuroraFrame extends StatelessWidget {
     padding: const EdgeInsets.all(1.6),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft, end: Alignment.bottomRight,
-        colors: [Color(0xffffe3a5), Color(0xff962031),
-          Color(0xffff8c51), Color(0xffe7bd72), Color(0xff95203c)]),
+      gradient: VipAuroraLuxury.goldGradient,
       boxShadow: const [
         BoxShadow(color: Color(0x77ed123b), blurRadius: 19),
         BoxShadow(color: Color(0x22ffc36a), blurRadius: 4),
@@ -67,9 +65,7 @@ class _AuroraFrame extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius - 1.6),
       child: DecoratedBox(
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft, end: Alignment.bottomRight,
-            colors: [Color(0xff390a10), Color(0xff1a070a), Color(0xff090305)])),
+          gradient: VipAuroraLuxury.panelGradient),
         child: CustomPaint(
           painter: const _AuroraRibbons(),
           child: Padding(padding: padding, child: child),
@@ -125,16 +121,8 @@ class VIP extends StatelessWidget {
       ],
       localizationsDelegates:
           GlobalMaterialLocalizations.delegates,
-      theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xff0b0406),
-        appBarTheme: const AppBarTheme(backgroundColor: Color(0xff310914), foregroundColor: gold, centerTitle: true),
-        navigationBarTheme: const NavigationBarThemeData(backgroundColor:Color(0xff20070c),indicatorColor:Color(0xff8e1531)),
-        colorScheme: const ColorScheme.dark(
-          primary: gold,
-          secondary: gold,
-          surface: Color(0xff1b090e),
-        ),
-      ),
+      theme: VipAuroraLuxury.theme(),
+      builder: VipAuroraLuxury.buildBackdrop,
       home: vipMemberLinkUid(Uri.base)==null ? const Shell() :
         VipMemberLinkGate(uid:vipMemberLinkUid(Uri.base)!,loginBuilder:(_)=>const AccountPage(),homeBuilder:(_)=>const Shell()),
     );
@@ -194,13 +182,7 @@ class _ShellState extends State<Shell> {
         margin: const EdgeInsets.symmetric(vertical: 8),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [
-              Color(0xff410b13),
-              Color(0xff19070b),
-              Color(0xff090305),
-            ],
-          ),
+          gradient: VipAuroraLuxury.panelGradient,
           border: Border.all(
             color: gold.withOpacity(.65),
           ),
@@ -214,9 +196,9 @@ class _ShellState extends State<Shell> {
       FilledButton(
         onPressed: f,
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xffa91938),
-          foregroundColor: Colors.white,
-          side: const BorderSide(color: gold),
+          backgroundColor: VipAuroraLuxury.gold,
+          foregroundColor: VipAuroraLuxury.ink,
+          side: const BorderSide(color: VipAuroraLuxury.paleGold),
         ),
         child: Text(text),
       );
@@ -318,8 +300,7 @@ class _ShellState extends State<Shell> {
     borderRadius: BorderRadius.circular(18), onTap: tap,
     child: Container(padding: const EdgeInsets.all(9), decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(18),
-      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-        colors: [Color(0xff5a1929), Color(0xff211018), Color(0xff0b0406)]),
+      gradient: VipAuroraLuxury.panelGradient,
       border: Border.all(color: gold.withOpacity(.48)),
       boxShadow: [BoxShadow(color: const Color(0xffb21b3c).withOpacity(.22), blurRadius: 12)]),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -767,7 +748,7 @@ class _ShellState extends State<Shell> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          backgroundColor: const Color(0xff20070c),
+          backgroundColor: VipAuroraLuxury.velvet,
           actions: [
             IconButton(icon: const Icon(Icons.video_library_outlined,color:gold),tooltip:'VIP Reels',onPressed:()=>detail('VIP Reels')),
             IconButton(
@@ -799,14 +780,14 @@ class _ShellState extends State<Shell> {
             ],
           ),
         ),
-        body: DecoratedBox(decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment.topRight,radius:1.25,colors:[Color(0xff4d0914),Color(0xff1b050a),Color(0xff090305)])), child: SafeArea(
+        body: SafeArea(
           child: _desktopWidth(_laptop && tab == 0 ? _laptopHome() : _laptop && tab == 3 ? _laptopServices() : ListView(key: ValueKey(tab), padding: EdgeInsets.all(tab==0?(_laptop ? 12 : 0):12), children: [
             [home,stars,live,servicesLuxury,membership][tab](),
-          ])))),
-        bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff541225),Color(0xff17070d)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
+          ]))),
+        bottomNavigationBar: SafeArea(top:false,child:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:7),decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff570e18),Color(0xff1d070a)]),border:Border(top:BorderSide(color:Color(0xff987040)))),child:Center(heightFactor:1,child:ConstrainedBox(constraints:BoxConstraints(maxWidth:_laptop ? 840 : double.infinity),child:Row(children:[
           for(var i=0;i<5;i++) Expanded(child:InkWell(onTap:()=>setState(()=>tab=i),borderRadius:BorderRadius.circular(15),child:Column(mainAxisSize:MainAxisSize.min,children:[
             if(i==2) _stageMedallion(Icons.live_tv, size: 38)
-            else Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),gradient:tab==i?const LinearGradient(colors:[Color(0xffb85a30),Color(0xff8d122c),Color(0xff370b18)]):null,border:tab==i?Border.all(color:gold.withOpacity(.65)):null),child:Icon([Icons.home_outlined,Icons.star_outline,Icons.live_tv,Icons.apps,Icons.workspace_premium][i],color:tab==i?gold:Colors.white70,size:23)),
+            else Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:5),decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),gradient:tab==i?const LinearGradient(colors:[Color(0xff9a5728),Color(0xff65101b),Color(0xff32090e)]):null,border:tab==i?Border.all(color:gold.withOpacity(.65)):null),child:Icon([Icons.home_outlined,Icons.star_outline,Icons.live_tv,Icons.apps,Icons.workspace_premium][i],color:tab==i?gold:Colors.white70,size:23)),
             const SizedBox(height:3),Text(['الرئيسية','النجوم','بث مباشر','الخدمات','VIP'][i],style:TextStyle(fontSize:10,color:tab==i?gold:Colors.white70))])))
         ]))))),
       );
@@ -999,7 +980,7 @@ class _AccountPageState extends State<AccountPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xff240811),
+        backgroundColor: VipAuroraLuxury.velvet,
         title: const Text('حسابي'),
       ),
       body: DecoratedBox(
@@ -1377,7 +1358,7 @@ class _VipChatState extends State<VipChat> {
   String? replyId;
   int chatTheme = 0;
   static const palettes = <List<Color>>[
-    [Color(0xff180910), Color(0xff38101d), Color(0xffa91c3c)],
+    [VipAuroraLuxury.ink, VipAuroraLuxury.velvet, Color(0xff801825)],
     [Color(0xff101116), Color(0xff272932), Color(0xff65512b)],
     [Color(0xff101528), Color(0xff252d49), Color(0xff5143a0)],
     [Color(0xff09201e), Color(0xff173733), Color(0xff21665c)],
@@ -1529,7 +1510,7 @@ class _VipChatState extends State<VipChat> {
       SafeArea(top:false,child:Row(children:[IconButton(onPressed:busy?null:()=>stickerPicker(u),icon:const Icon(Icons.emoji_emotions_outlined,color:gold),tooltip:'ملصقات VIP'),IconButton(onPressed:busy?null:()=>voicePicker(u),icon:const Icon(Icons.mic,color:gold),tooltip:'تسجيل صوتي'),Expanded(child:TextField(controller:text,maxLength:500,decoration:const InputDecoration(hintText:'اكتب رسالة'))),IconButton(onPressed:busy?null:()=>send(u),icon:const Icon(Icons.send,color:gold))]))
     ]
   ]);
-  @override Widget build(BuildContext context)=>Scaffold(backgroundColor:palettes[chatTheme][0],appBar:AppBar(title:const Text('VIP MESSENGER'),actions:[IconButton(tooltip:'المحادثات الخاصة',icon:const Icon(Icons.lock_outline,color:gold),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipPrivateInbox()))),IconButton(onPressed:themePicker,icon:const Icon(Icons.palette_outlined,color:gold),tooltip:'الثيمات'),IconButton(icon:const Icon(Icons.call,color:gold),tooltip:'VIP CALLS',onPressed:(){final u=FirebaseAuth.instance.currentUser;if(u!=null&&u.emailVerified)Navigator.push(context,MaterialPageRoute(builder:(_)=>VipCallPage(uid:u.uid)));}),IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
+  @override Widget build(BuildContext context)=>Scaffold(backgroundColor:chatTheme==0?Colors.transparent:palettes[chatTheme][0],appBar:AppBar(title:const Text('VIP MESSENGER'),actions:[IconButton(tooltip:'المحادثات الخاصة',icon:const Icon(Icons.lock_outline,color:gold),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipPrivateInbox()))),IconButton(onPressed:themePicker,icon:const Icon(Icons.palette_outlined,color:gold),tooltip:'الثيمات'),IconButton(icon:const Icon(Icons.call,color:gold),tooltip:'VIP CALLS',onPressed:(){final u=FirebaseAuth.instance.currentUser;if(u!=null&&u.emailVerified)Navigator.push(context,MaterialPageRoute(builder:(_)=>VipCallPage(uid:u.uid)));}),IconButton(onPressed:soundSettings,icon:const Icon(Icons.volume_up),tooltip:'إعدادات الصوت')]),body:StreamBuilder<User?>(stream:FirebaseAuth.instance.userChanges(),builder:(c,a){
     final u=a.data;if(u==null||!u.emailVerified)return const Center(child:Text('سجل الدخول وأكد بريدك'));
     return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:db.collection('chatAccess').doc(u.uid).snapshots(),builder:(c,x){
       if(x.hasError)return const Center(child:Text('تعذر التحقق من الدخول'));

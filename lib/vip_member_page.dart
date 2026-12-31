@@ -1,3 +1,4 @@
+import 'vip_aurora_luxury.dart';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -35,7 +36,7 @@ class VipMemberLinkGate extends StatelessWidget {
     return VipMemberPage(uid:uid,homeBuilder:homeBuilder);
   });
 }
-const _gold=Color(0xffe5c477);
+const _gold=VipAuroraLuxury.gold;
 
 DocumentReference<Map<String,dynamic>> _profile(String uid)=>FirebaseFirestore.instance.collection('vipMemberProfilesV1').doc(uid);
 
@@ -64,20 +65,21 @@ class VipMemberPage extends StatelessWidget {
               if(!p.hasData)return const Center(child:CircularProgressIndicator());
               final d=p.data?.data()??<String,dynamic>{};
               final job=d['profession'] as String? ?? '';
+              final fullName=d['fullName'] as String? ?? '';
+              final position=d['position'] as String? ?? '';
               final bio=d['bio'] as String? ?? '';
               final region=d['region'] as String? ?? '';
               return ListView(padding:const EdgeInsets.all(20),children:[
                 Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),
-                  child:_AuroraMemberCard(uid:uid,name:name,job:job,image:image,mine:mine))),
+                  child:VipAuroraMemberCard(uid:uid,username:name,fullName:fullName,position:position,job:job,region:region,image:image,mine:mine))),
                 const SizedBox(height:20),
-                if(region.isNotEmpty)ListTile(leading:const Icon(Icons.public,color:_gold),title:const Text('البلد / المنطقة'),subtitle:Text(region)),
                 if(bio.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,
                   children:[const Text('نبذة عن العضو',style:TextStyle(color:_gold,fontWeight:FontWeight.bold)),const SizedBox(height:6),Text(bio)]))),
-                if(job.isEmpty&&bio.isEmpty&&region.isEmpty)const Center(child:Text('لم يضف العضو معلومات مهنية بعد')),
+                if(job.isEmpty&&bio.isEmpty&&region.isEmpty&&fullName.isEmpty&&position.isEmpty)const Center(child:Text('لم يضف العضو معلومات مهنية بعد')),
                 if(mine)...[const SizedBox(height:16),
                   FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>_VipMemberEditor(uid:uid,data:d))),
                     icon:const Icon(Icons.edit),label:const Text('تعديل المعلومات المهنية')),
-                  const Padding(padding:EdgeInsets.all(8),child:Text('الاسم والصورة من إعدادات حسابك. معلومات هذه الصفحة مرئية للأعضاء المقبولين فقط.',textAlign:TextAlign.center)),
+                  const Padding(padding:EdgeInsets.all(8),child:Text('اسم المستخدم والصورة من إعدادات حسابك. الاسم الكامل والصفة والبلد معلومات مهنية يضيفها العضو؛ لا تمنح أي صلاحيات. البطاقة مرئية للأعضاء المقبولين فقط.',textAlign:TextAlign.center)),
                 ],
               ]);
             });
@@ -85,27 +87,27 @@ class VipMemberPage extends StatelessWidget {
   }
 }
 // Premium Aurora styling: a lightweight, local gradient instead of remote assets.
-class _AuroraMemberCard extends StatelessWidget {
-  final String uid,name,job;
+class VipAuroraMemberCard extends StatelessWidget {
+  final String uid,username,fullName,position,job,region;
   final ImageProvider? image;
   final bool mine;
-  const _AuroraMemberCard({required this.uid,required this.name,required this.job,required this.image,required this.mine});
+  const VipAuroraMemberCard({super.key,required this.uid,required this.username,required this.fullName,required this.position,required this.job,required this.region,required this.image,required this.mine});
   @override Widget build(BuildContext context)=>Container(
     decoration:BoxDecoration(
       borderRadius:BorderRadius.circular(28),
-      gradient:const SweepGradient(colors:[Color(0xff7d3610),Color(0xffffe8a3),Color(0xffa72b45),Color(0xffe5b963),Color(0xff7d3610)]),
+      gradient:VipAuroraLuxury.goldGradient,
       boxShadow:const [BoxShadow(color:Color(0x55ab1745),blurRadius:28,spreadRadius:2),BoxShadow(color:Color(0x33ffd78a),blurRadius:14)]),
     padding:const EdgeInsets.all(1.5),
     child:ClipRRect(borderRadius:BorderRadius.circular(26),child:Stack(children:[
       const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         begin:Alignment.topLeft,end:Alignment.bottomRight,
-        colors:[Color(0xff421025),Color(0xff190b18),Color(0xff09070e),Color(0xff320d26)],
+        colors:[Color(0xff65121c),Color(0xff32090e),Color(0xff100507),Color(0xff470c13)],
         stops:[0,.36,.72,1])))),
       const Positioned(top:-105,left:-100,child:IgnorePointer(child:DecoratedBox(
-        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x88e55067),Color(0x33731d52),Color(0x00731d52)])),
+        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x70e53637),Color(0x33731d1c),Color(0x00731d1c)])),
         child:SizedBox(width:290,height:290)))),
       const Positioned(bottom:-100,right:-70,child:IgnorePointer(child:DecoratedBox(
-        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x55db8b38),Color(0x337a2f74),Color(0x007a2f74)])),
+        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x55db8b38),Color(0x337a2f20),Color(0x007a2f20)])),
         child:SizedBox(width:250,height:250)))),
       Padding(padding:const EdgeInsets.fromLTRB(22,20,22,18),child:Column(children:[
         const Icon(Icons.workspace_premium_rounded,color:Color(0xffffdd9b),size:34),
@@ -113,17 +115,31 @@ class _AuroraMemberCard extends StatelessWidget {
         const Text('MA–PRODUCTION VIP',textDirection:TextDirection.ltr,textAlign:TextAlign.center,
           style:TextStyle(fontSize:19,fontWeight:FontWeight.w800,color:Color(0xffffe2a5),letterSpacing:2)),
         const Text('بطاقة العضوية المهنية',style:TextStyle(color:Color(0xffd7bca6),fontSize:13)),
+        const SizedBox(height:8),
+        Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),border:Border.all(color:const Color(0x88e5c477))),child:const Text('VIP MEMBER',textDirection:TextDirection.ltr,style:TextStyle(color:Color(0xffffdc96),fontSize:11,fontWeight:FontWeight.w700,letterSpacing:1.6))),
         const SizedBox(height:20),
         Container(padding:const EdgeInsets.all(3),decoration:const BoxDecoration(shape:BoxShape.circle,
           gradient:SweepGradient(colors:[Color(0xff73311a),Color(0xffffe8a3),Color(0xffb72c54),Color(0xffffd278),Color(0xff73311a)]),
           boxShadow:[BoxShadow(color:Color(0x77e04c79),blurRadius:18),BoxShadow(color:Color(0x44ffe1a0),blurRadius:8)]),
-          child:CircleAvatar(radius:54,backgroundColor:const Color(0xff2d1223),backgroundImage:image,
+          child:CircleAvatar(radius:54,backgroundColor:const Color(0xff390d13),backgroundImage:image,
             onBackgroundImageError:image==null?null:(_,__) {},
             child:image==null?const Icon(Icons.person_outline,size:48,color:_gold):null)),
         const SizedBox(height:14),
-        Text(name,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xffffe9bd),fontSize:24,fontWeight:FontWeight.bold)),
-        if(job.isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),child:Text(job,textAlign:TextAlign.center,
-          style:const TextStyle(color:Color(0xffe1ccd3),fontSize:16))),
+        // The professional name is distinct from the existing account nickname.
+        if(fullName.trim().isNotEmpty)Text(fullName,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xffffe9bd),fontSize:24,fontWeight:FontWeight.bold)),
+        const SizedBox(height:5),
+        const Text('اسم المستخدم',style:TextStyle(color:Color(0xffdbc5bf),fontSize:12)),
+        Text(username,textAlign:TextAlign.center,style:TextStyle(color:const Color(0xffffe9bd),fontSize:fullName.trim().isEmpty?24:19,fontWeight:FontWeight.bold)),
+        if(position.trim().isNotEmpty||job.trim().isNotEmpty)...[
+          const SizedBox(height:10),
+          const Text('الصفة المهنية',style:TextStyle(color:Color(0xffdbc5bf),fontSize:12)),
+          Text(position.trim().isNotEmpty?position:job,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xffe1ccd3),fontSize:16)),
+        ],
+        if(region.trim().isNotEmpty)...[
+          const SizedBox(height:12),
+          const Text('البلد / المنطقة',style:TextStyle(color:Color(0xffdbc5bf),fontSize:12)),
+          Row(mainAxisAlignment:MainAxisAlignment.center,children:[const Icon(Icons.public,color:_gold,size:16),const SizedBox(width:6),Flexible(child:Text(region,textAlign:TextAlign.center,style:const TextStyle(color:Color(0xffffdc96),fontSize:16)))]),
+        ],
         const SizedBox(height:18),
         const Divider(color:Color(0x66e5c477)),
         const SizedBox(height:10),
@@ -153,7 +169,7 @@ class _VipMemberEditor extends StatefulWidget {
 }
 class _VipMemberEditorState extends State<_VipMemberEditor> {
   late String profession;
-  late final TextEditingController bio,region;
+  late final TextEditingController bio,region,fullName,position;
   bool busy=false;
   String status='';
   @override void initState(){super.initState();
@@ -161,24 +177,28 @@ class _VipMemberEditorState extends State<_VipMemberEditor> {
     profession=vipProfessions.contains(initial)?initial:'';
     bio=TextEditingController(text:widget.data['bio'] as String? ?? '');
     region=TextEditingController(text:widget.data['region'] as String? ?? '');
+    fullName=TextEditingController(text:widget.data['fullName'] as String? ?? '');
+    position=TextEditingController(text:widget.data['position'] as String? ?? '');
   }
-  @override void dispose(){bio.dispose();region.dispose();super.dispose();}
+  @override void dispose(){bio.dispose();region.dispose();fullName.dispose();position.dispose();super.dispose();}
   Future<void> save() async {
     if(busy||FirebaseAuth.instance.currentUser?.uid!=widget.uid)return;
-    final description=bio.text.trim(),area=region.text.trim();
-    if(description.length>500||area.length>80)return;
+    final description=bio.text.trim(),area=region.text.trim(),realName=fullName.text.trim(),title=position.text.trim();
+    if(description.length>500||area.length>80||realName.length>80||title.length>120){setState(()=>status='تجاوزت المعلومات الحد المسموح.');return;}
     setState(()=>busy=true);
     try{
       await _profile(widget.uid).set({'profession':profession,'bio':description,'region':area,
-        'updatedAt':FieldValue.serverTimestamp()});
+        'fullName':realName,'position':title,'updatedAt':FieldValue.serverTimestamp()});
       if(mounted)Navigator.pop(context);
     }catch(_){if(mounted)setState(()=>status='تعذر حفظ المعلومات. تحقق من الصلاحيات.');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('تعديل المعلومات المهنية')),
     body:ListView(padding:const EdgeInsets.all(20),children:[
-      const Text('المعلومات اختيارية. لا تكتب بريدك الإلكتروني أو رقم هاتفك أو عنوان منزلك؛ هذه الصفحة مرئية للأعضاء المقبولين.'),
+      const Text('المعلومات اختيارية وتظهر للأعضاء المقبولين. الصفة وصف مهني وليست صلاحية أو شارة موثقة. لا تدخل بيانات اتصال أو عنواناً خاصاً.'),
       const SizedBox(height:14),
+      TextField(controller:fullName,maxLength:80,enabled:!busy,decoration:const InputDecoration(labelText:'الاسم الكامل (اختياري)')),
+      TextField(controller:position,maxLength:120,enabled:!busy,decoration:const InputDecoration(labelText:'الصفة المهنية (اختياري)')),
       DropdownButtonFormField<String>(value:profession,isExpanded:true,decoration:const InputDecoration(labelText:'الاختصاص'),
         items:[const DropdownMenuItem(value:'',child:Text('لم أحدد')),for(final p in vipProfessions)DropdownMenuItem(value:p,child:Text(p))],
         onChanged:busy?null:(v)=>setState(()=>profession=v??'')),
