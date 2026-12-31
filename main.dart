@@ -1090,8 +1090,9 @@ class _AccountPageState extends State<AccountPage> {
                   const Text('لم يشارك مزوّد الدخول بريدك الإلكتروني. سجّل الدخول باستخدام بريد مؤكد لتفعيل العضوية.',
                     textAlign: TextAlign.center),
                 if (user.emailVerified) ...[
+                  VipAdmissionAdminEntry(key:ValueKey('admission-admin:${user.uid}'),uid:user.uid),
                   FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionPage())),
-                    icon:const Icon(Icons.assignment_ind_outlined),label:const Text('طلب الانتساب / لوحة الإدارة')),
+                    icon:const Icon(Icons.assignment_ind_outlined),label:const Text('طلب الانتساب / متابعة الطلب')),
                   const SizedBox(height:12),
                   MemberProfile(key: ValueKey(user.uid), user: user),
                 ] else
@@ -1448,6 +1449,8 @@ class _VipChatState extends State<VipChat> {
       const ListTile(title:Text('البلوك الشخصي')),
       StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:blocks(u).snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text('عضو محجوب ${d.id.length > 6 ? d.id.substring(0,6) : d.id}'),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('فك البلوك')))])),
       if(admin) ...[
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+          child:VipAdmissionAdminEntry(key:ValueKey('chat-admission-admin:${u.uid}'),uid:u.uid)),
         VipChatPhotoReviewList(identity:(uid)=>ChatIdentity(uid:uid)),
         const ListTile(title:Text('الحظر والكتم')),
         StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(stream:db.collection('chatSanctions').snapshots(),builder:(c,s)=>Column(children:[for(final d in s.data?.docs ?? <QueryDocumentSnapshot<Map<String,dynamic>>>[]) ListTile(title:Text(d.data()['mode']=='ban'?'محظور':'مكتوم'),subtitle:Text(d.id),trailing:TextButton(onPressed:()=>run(()=>d.reference.delete()),child:const Text('إلغاء العقوبة')))])),
