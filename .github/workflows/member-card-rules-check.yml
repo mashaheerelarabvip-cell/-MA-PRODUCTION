@@ -1,0 +1,29 @@
+name: Test VIP member card Firestore security
+on:
+  pull_request:
+    branches: [main]
+    paths: ['firebase/vip_member_card_v2.rules.txt','tests/member-card/**','.github/workflows/member-card-rules-check.yml']
+  push:
+    branches: [main]
+    paths: ['firebase/vip_member_card_v2.rules.txt','tests/member-card/**','.github/workflows/member-card-rules-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tests/member-card
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
