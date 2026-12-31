@@ -11,6 +11,7 @@ import 'vip_photo_editor.dart';
 import 'vip_scroll_behavior.dart';
 import 'vip_chat_photos.dart';
 import 'vip_member_page.dart';
+import 'vip_admission_page.dart';
 import 'news.dart';
 import 'vip_reels.dart';
 import 'vip_pk_page.dart';
@@ -169,7 +170,6 @@ class _ShellState extends State<Shell> {
   bool follow = false;
   bool like = false;
   bool booked = false;
-  bool joined = false;
 
   final requests = <String>{};
 
@@ -749,12 +749,8 @@ class _ShellState extends State<Shell> {
                   'تسجيل الدخول / حسابي',
                   openAccount,
                 ),
-                action(
-                  joined
-                      ? 'تم تسجيل الاهتمام'
-                      : 'طلب انتساب تجريبي',
-                  () => setState(() => joined = true),
-                ),
+                action('طلب الانتساب • متابعة الطلب', () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => VipAdmissionPage(loginBuilder: (_) => const AccountPage())))),
               ],
             ),
           ),
@@ -1112,9 +1108,12 @@ class _AccountPageState extends State<AccountPage> {
                 if (user.email == null || user.email!.isEmpty)
                   const Text('لم يشارك مزوّد الدخول بريدك الإلكتروني. سجّل الدخول باستخدام بريد مؤكد لتفعيل العضوية.',
                     textAlign: TextAlign.center),
-                if (user.emailVerified)
-                  MemberProfile(key: ValueKey(user.uid), user: user)
-                else
+                if (user.emailVerified) ...[
+                  FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionPage())),
+                    icon:const Icon(Icons.assignment_ind_outlined),label:const Text('طلب الانتساب / لوحة الإدارة')),
+                  const SizedBox(height:12),
+                  MemberProfile(key: ValueKey(user.uid), user: user),
+                ] else
                   const Text('أكد بريدك لتفعيل الملف الشخصي.'),
                 const SizedBox(height: 20),
                 FilledButton(

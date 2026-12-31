@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'vip_professions.dart';
 
 // The short reference is display-only. Authentication and QR resolution use the exact UID.
 String vipMemberNumber(String uid) {
@@ -35,13 +36,7 @@ class VipMemberLinkGate extends StatelessWidget {
   });
 }
 const _gold=Color(0xffe5c477);
-const _professions=[
-  'موسيقيون','ممثلون','رجال وسيدات الأعمال','ستاند أب كوميدي','موزعون موسيقيون',
-  'شعراء وملحنون','محاسبون','مهندسو الصوت','تجميل','مطاعم وصالات',
-  'رعاة وإعلانات','بنوك','مراكز خيرية','تأجير سيارات ومرافقة','تجار الذهب',
-  'بناء ومشاريع','صوتيات واستديوهات','مصورون وإعلاميون','خبراء سوشيال ميديا',
-  'ديكور','إضاءة وكليبات','برامج وموظفو التلفزيون','دراما وسينما وتلفزيون','أخرى'
-];
+
 DocumentReference<Map<String,dynamic>> _profile(String uid)=>FirebaseFirestore.instance.collection('vipMemberProfilesV1').doc(uid);
 
 class VipMemberPage extends StatelessWidget {
@@ -163,7 +158,7 @@ class _VipMemberEditorState extends State<_VipMemberEditor> {
   String status='';
   @override void initState(){super.initState();
     final initial=widget.data['profession'] as String? ?? '';
-    profession=_professions.contains(initial)?initial:'';
+    profession=vipProfessions.contains(initial)?initial:'';
     bio=TextEditingController(text:widget.data['bio'] as String? ?? '');
     region=TextEditingController(text:widget.data['region'] as String? ?? '');
   }
@@ -185,7 +180,7 @@ class _VipMemberEditorState extends State<_VipMemberEditor> {
       const Text('المعلومات اختيارية. لا تكتب بريدك الإلكتروني أو رقم هاتفك أو عنوان منزلك؛ هذه الصفحة مرئية للأعضاء المقبولين.'),
       const SizedBox(height:14),
       DropdownButtonFormField<String>(value:profession,isExpanded:true,decoration:const InputDecoration(labelText:'الاختصاص'),
-        items:[const DropdownMenuItem(value:'',child:Text('لم أحدد')),for(final p in _professions)DropdownMenuItem(value:p,child:Text(p))],
+        items:[const DropdownMenuItem(value:'',child:Text('لم أحدد')),for(final p in vipProfessions)DropdownMenuItem(value:p,child:Text(p))],
         onChanged:busy?null:(v)=>setState(()=>profession=v??'')),
       TextField(controller:region,maxLength:80,enabled:!busy,decoration:const InputDecoration(labelText:'البلد / المنطقة العامة (اختياري)')),
       TextField(controller:bio,maxLength:500,maxLines:5,enabled:!busy,decoration:const InputDecoration(labelText:'نبذة عن الخبرة والأعمال')),
