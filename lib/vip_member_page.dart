@@ -1,3 +1,4 @@
+import 'vip_aurora_luxury.dart';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -35,7 +36,7 @@ class VipMemberLinkGate extends StatelessWidget {
     return VipMemberPage(uid:uid,homeBuilder:homeBuilder);
   });
 }
-const _gold=Color(0xffe5c477);
+const _gold=VipAuroraLuxury.gold;
 
 DocumentReference<Map<String,dynamic>> _profile(String uid)=>FirebaseFirestore.instance.collection('vipMemberProfilesV1').doc(uid);
 
@@ -94,19 +95,19 @@ class VipAuroraMemberCard extends StatelessWidget {
   @override Widget build(BuildContext context)=>Container(
     decoration:BoxDecoration(
       borderRadius:BorderRadius.circular(28),
-      gradient:const SweepGradient(colors:[Color(0xff7d3610),Color(0xffffe8a3),Color(0xffa72b45),Color(0xffe5b963),Color(0xff7d3610)]),
+      gradient:VipAuroraLuxury.goldGradient,
       boxShadow:const [BoxShadow(color:Color(0x55ab1745),blurRadius:28,spreadRadius:2),BoxShadow(color:Color(0x33ffd78a),blurRadius:14)]),
     padding:const EdgeInsets.all(1.5),
     child:ClipRRect(borderRadius:BorderRadius.circular(26),child:Stack(children:[
       const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         begin:Alignment.topLeft,end:Alignment.bottomRight,
-        colors:[Color(0xff421025),Color(0xff190b18),Color(0xff09070e),Color(0xff320d26)],
+        colors:[Color(0xff65121c),Color(0xff32090e),Color(0xff100507),Color(0xff470c13)],
         stops:[0,.36,.72,1])))),
       const Positioned(top:-105,left:-100,child:IgnorePointer(child:DecoratedBox(
-        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x88e55067),Color(0x33731d52),Color(0x00731d52)])),
+        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x70e53637),Color(0x33731d1c),Color(0x00731d1c)])),
         child:SizedBox(width:290,height:290)))),
       const Positioned(bottom:-100,right:-70,child:IgnorePointer(child:DecoratedBox(
-        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x55db8b38),Color(0x337a2f74),Color(0x007a2f74)])),
+        decoration:BoxDecoration(shape:BoxShape.circle,gradient:RadialGradient(colors:[Color(0x55db8b38),Color(0x337a2f20),Color(0x007a2f20)])),
         child:SizedBox(width:250,height:250)))),
       Padding(padding:const EdgeInsets.fromLTRB(22,20,22,18),child:Column(children:[
         const Icon(Icons.workspace_premium_rounded,color:Color(0xffffdd9b),size:34),
@@ -120,7 +121,7 @@ class VipAuroraMemberCard extends StatelessWidget {
         Container(padding:const EdgeInsets.all(3),decoration:const BoxDecoration(shape:BoxShape.circle,
           gradient:SweepGradient(colors:[Color(0xff73311a),Color(0xffffe8a3),Color(0xffb72c54),Color(0xffffd278),Color(0xff73311a)]),
           boxShadow:[BoxShadow(color:Color(0x77e04c79),blurRadius:18),BoxShadow(color:Color(0x44ffe1a0),blurRadius:8)]),
-          child:CircleAvatar(radius:54,backgroundColor:const Color(0xff2d1223),backgroundImage:image,
+          child:CircleAvatar(radius:54,backgroundColor:const Color(0xff390d13),backgroundImage:image,
             onBackgroundImageError:image==null?null:(_,__) {},
             child:image==null?const Icon(Icons.person_outline,size:48,color:_gold):null)),
         const SizedBox(height:14),

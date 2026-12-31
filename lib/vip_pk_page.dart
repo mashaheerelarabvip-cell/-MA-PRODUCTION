@@ -1,3 +1,4 @@
+import 'vip_aurora_luxury.dart';
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,7 +9,7 @@ import 'vip_pk_standings.dart';
 import 'vip_pk_league_page.dart';
 import 'vip_solo_games.dart';
 
-const _gold=Color(0xffe5c477);
+const _gold=VipAuroraLuxury.gold;
 const _modes={'vote':'PK • تحدّي الجمهور','xo':'XO • إكس أو','rps':'حجر ورقة مقص'};
 const _seconds={'vote':120,'xo':180,'rps':60};
 const _choices={'rock':'🪨 حجر','paper':'📄 ورقة','scissors':'✂️ مقص'};
@@ -221,7 +222,7 @@ class _PkArenaState extends State<_PkArena>{
     }));
   }
   Widget seatCard(String name,String mark,int score,bool showScore)=>Expanded(child:Container(
-    padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:const Color(0xff260d15),borderRadius:BorderRadius.circular(16),border:Border.all(color:_gold.withValues(alpha:.5))),
+    padding:const EdgeInsets.all(12),decoration:BoxDecoration(gradient:VipAuroraLuxury.panelGradient,borderRadius:BorderRadius.circular(16),border:Border.all(color:_gold.withValues(alpha:.5))),
     child:Column(mainAxisSize:MainAxisSize.min,children:[
       Text(mark,style:const TextStyle(color:_gold,fontSize:22,fontWeight:FontWeight.bold)),
       Text(name.isEmpty?'مقعد فارغ':name,textAlign:TextAlign.center,maxLines:2,overflow:TextOverflow.ellipsis),

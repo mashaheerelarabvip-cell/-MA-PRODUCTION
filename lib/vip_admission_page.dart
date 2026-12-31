@@ -1,10 +1,11 @@
+import 'vip_aurora_luxury.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_admission_policy.dart';
 import 'vip_professions.dart';
 
-const _gold=Color(0xffe5c477);
+const _gold=VipAuroraLuxury.gold;
 final _db=FirebaseFirestore.instance;
 DocumentReference<Map<String,dynamic>> _request(String uid)=>_db.collection('vipAdmissionRequestsV1').doc(uid);
 DocumentReference<Map<String,dynamic>> _access(String uid)=>_db.collection('chatAccess').doc(uid);

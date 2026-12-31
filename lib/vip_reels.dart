@@ -1,3 +1,4 @@
+import 'vip_aurora_luxury.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -21,7 +22,7 @@ import 'vip_artist_library.dart';
 import 'vip_manual_video_editor.dart';
 import 'reel_converter.dart' if (dart.library.html) 'reel_converter_web.dart';
 
-const _gold = Color(0xffe5c477);
+const _gold = VipAuroraLuxury.gold;
 const _ink = Color(0xff14090e);
 const _posts = 'vipReelsV1';
 const _reports = 'vipReelReportsV1';
@@ -100,7 +101,7 @@ String _error(Object e) {
 Widget _frame(Widget child) => Container(
   padding: const EdgeInsets.all(12),
   decoration: BoxDecoration(
-    gradient: const LinearGradient(colors: [Color(0xff410b13),Color(0xff18070b),Color(0xff090305)]),
+    gradient: VipAuroraLuxury.panelGradient,
     border: Border.all(color: _gold.withOpacity(.8)), borderRadius: BorderRadius.circular(20),
     boxShadow: const [BoxShadow(color: Color(0x55d51c40), blurRadius: 12)]),
   child: child);
@@ -108,7 +109,6 @@ Widget _frame(Widget child) => Container(
 class VipReelsPage extends StatelessWidget {
   const VipReelsPage({super.key});
   @override Widget build(BuildContext context) => Scaffold(
-    backgroundColor: _ink,
     appBar: AppBar(title: const Text('VIP Reels', style: TextStyle(color: _gold))),
     body: StreamBuilder<User?>(
       stream: FirebaseAuth.instance.idTokenChanges(),
