@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'vipvipProfessions.dart';
+import 'vip_professions.dart';
 
 // The short reference is display-only. Authentication and QR resolution use the exact UID.
 String vipMemberNumber(String uid) {
