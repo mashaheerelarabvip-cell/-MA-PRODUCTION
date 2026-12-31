@@ -1,0 +1,68 @@
+// VIP membership applications V1. Add inside the existing database document match.
+// Admission is a separate privilege, never an administrator grant.
+// Existing manually admitted members remain admitted.
+function vaSigned() {
+  return request.auth != null && request.auth.token.email_verified == true
+    && request.auth.token.email is string && request.auth.token.email.size() > 0;
+}
+function vaPath(uid) { return /databases/$(database)/documents/vipAdmissionRequestsV1/$(uid); }
+function vaAccess(uid) { return /databases/$(database)/documents/chatAccess/$(uid); }
+function vaSanction(uid) { return /databases/$(database)/documents/chatSanctions/$(uid); }
+function vaAdminPath(uid) { return /databases/$(database)/documents/chatAdmins/$(uid); }
+function vaAdmitted(uid) {
+  return exists(vaAccess(uid)) && get(vaAccess(uid)).data.enabled == true;
+}
+function vaReviewer() {
+  return vaSigned() && vaAdmitted(request.auth.uid)
+    && exists(vaAdminPath(request.auth.uid)) && get(vaAdminPath(request.auth.uid)).data.enabled == true
+    && !exists(vaSanction(request.auth.uid));
+}
+function vaMayApply(uid) {
+  return vaSigned() && request.auth.uid == uid && !vaAdmitted(uid)
+    && !exists(vaSanction(uid));
+}
+function vaForm(d,uid) {
+  return d.keys().hasAll(['uid','name','email','profession','region','bio','consent','state','createdAt','reviewedAt'])
+    && d.keys().hasOnly(['uid','name','email','profession','region','bio','consent','state','createdAt','reviewedAt'])
+    && d.uid == uid
+    && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+    && d.email == request.auth.token.email && d.email.size() <= 254
+    && d.profession in ['موسيقيون','ممثلون','رجال وسيدات الأعمال','ستاند أب كوميدي','موزعون موسيقيون','شعراء وملحنون','محاسبون','مهندسو الصوت','تجميل','مطاعم وصالات','رعاة وإعلانات','بنوك','مراكز خيرية','تأجير سيارات ومرافقة','تجار الذهب','بناء ومشاريع','صوتيات واستديوهات','مصورون وإعلاميون','خبراء سوشيال ميديا','ديكور','إضاءة وكليبات','برامج وموظفو التلفزيون','دراما وسينما وتلفزيون','أخرى']
+    && d.region is string && d.region.size() > 0 && d.region.size() <= 80
+    && d.bio is string && d.bio.size() <= 500 && d.consent == true
+    && d.state == 'pending' && d.createdAt == request.time && d.reviewedAt == null;
+}
+function vaReview(uid,old,d) {
+  return vaReviewer() && request.auth.uid != uid && old.state == 'pending'
+    && d.diff(old).affectedKeys().hasOnly(['state','reviewedAt'])
+    && d.reviewedAt == request.time
+    && (d.state == 'rejected'
+      || (d.state == 'approved' && !exists(vaSanction(uid))
+        && existsAfter(vaAccess(uid)) && getAfter(vaAccess(uid)).data.enabled == true));
+}
+function vaGrant(uid) {
+  return vaReviewer() && request.auth.uid != uid && !exists(vaSanction(uid))
+    && exists(vaPath(uid)) && get(vaPath(uid)).data.state == 'pending'
+    && existsAfter(vaPath(uid)) && getAfter(vaPath(uid)).data.state == 'approved'
+    && getAfter(vaPath(uid)).data.reviewedAt == request.time
+    && request.resource.data.enabled == true;
+}
+match /vipAdmissionRequestsV1/{uid} {
+  allow get: if vaSigned() && (request.auth.uid == uid || vaReviewer());
+  allow list: if vaReviewer() && request.query.limit != null && request.query.limit <= 50;
+  allow create: if vaMayApply(uid) && vaForm(request.resource.data,uid);
+  allow update: if (vaMayApply(uid) && resource.data.state == 'rejected'
+      && resource.data.reviewedAt is timestamp
+      && request.time >= resource.data.reviewedAt + duration.value(7,'d')
+      && vaForm(request.resource.data,uid))
+    || vaReview(uid,resource.data,request.resource.data);
+  allow delete: if false;
+}
+// This is the only extra chatAccess write path. No role changes, revocations,
+// deletes, self-promotion or arbitrary grants. Both changes must be atomic.
+match /chatAccess/{uid} {
+  allow create: if request.resource.data.keys().hasAll(['enabled'])
+    && request.resource.data.keys().hasOnly(['enabled']) && vaGrant(uid);
+  allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled'])
+    && vaGrant(uid);
+}
