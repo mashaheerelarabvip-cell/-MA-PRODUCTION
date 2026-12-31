@@ -11,6 +11,80 @@ DocumentReference<Map<String,dynamic>> _request(String uid)=>_db.collection('vip
 DocumentReference<Map<String,dynamic>> _access(String uid)=>_db.collection('chatAccess').doc(uid);
 bool _authoritative(DocumentSnapshot<Map<String,dynamic>>? doc)=>doc!=null&&!doc.metadata.isFromCache&&!doc.metadata.hasPendingWrites;
 
+
+Stream<QuerySnapshot<Map<String,dynamic>>> _pendingRequests() => _db
+    .collection('vipAdmissionRequestsV1').where('state',isEqualTo:'pending')
+    .limit(50).snapshots(includeMetadataChanges:true);
+
+/// Visible only when the server confirms this user's admin document and
+/// authorizes the pending requests query. No new Firestore permissions.
+class VipAdmissionAdminEntry extends StatefulWidget {
+  final String uid;
+  const VipAdmissionAdminEntry({super.key,required this.uid});
+  @override State<VipAdmissionAdminEntry> createState()=>_VipAdmissionAdminEntryState();
+}
+class _VipAdmissionAdminEntryState extends State<VipAdmissionAdminEntry> {
+  late Stream<DocumentSnapshot<Map<String,dynamic>>> _admin;
+  late Stream<QuerySnapshot<Map<String,dynamic>>> _pending;
+  void _bind() {
+    _admin = _db.collection('chatAdmins').doc(widget.uid).snapshots(includeMetadataChanges:true);
+    _pending = _pendingRequests();
+  }
+  @override void initState(){super.initState();_bind();}
+  @override void didUpdateWidget(covariant VipAdmissionAdminEntry oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(oldWidget.uid!=widget.uid)_bind();
+  }
+  @override Widget build(BuildContext context) {
+    final user=FirebaseAuth.instance.currentUser;
+    if(user?.uid!=widget.uid || user?.emailVerified!=true)return const SizedBox.shrink();
+    return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(key:ValueKey('admin:${widget.uid}'),stream:_admin,builder:(c,a){
+      if(a.hasError||!_authoritative(a.data)||a.data!.data()?['enabled']!=true)return const SizedBox.shrink();
+      return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(key:ValueKey('pending:${widget.uid}'),stream:_pending,builder:(c,p){
+        if(p.hasError||!p.hasData||p.data!.metadata.isFromCache||p.data!.metadata.hasPendingWrites)return const SizedBox.shrink();
+        return VipAdmissionAdminTile(pendingCount:p.data!.docs.length,
+          onOpen:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionReviewPage())));
+      });
+    });
+  }
+}
+
+class VipAdmissionAdminTile extends StatelessWidget {
+  final int pendingCount;
+  final VoidCallback onOpen;
+  const VipAdmissionAdminTile({super.key,required this.pendingCount,required this.onOpen});
+  @override Widget build(BuildContext context)=>Card(child:Padding(
+    padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        const Icon(Icons.admin_panel_settings_outlined,color:_gold,size:25),
+        const SizedBox(width:8),
+        const Expanded(child:Text('إدارة العضوية',style:TextStyle(color:_gold,fontSize:17,fontWeight:FontWeight.bold))),
+        if(pendingCount>0)Container(
+          padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
+          decoration:BoxDecoration(color:VipAuroraLuxury.red,borderRadius:BorderRadius.circular(20)),
+          child:Text(pendingCount>=50?'50+':'$pendingCount',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold)),
+        ),
+      ]),
+      const SizedBox(height:6),
+      Text(pendingCount==0?'لا توجد طلبات جديدة.':pendingCount>=50?'50 طلباً أو أكثر بانتظار الموافقة.':'$pendingCount طلب بانتظار الموافقة.',textAlign:TextAlign.start),
+      const SizedBox(height:8),
+      FilledButton.icon(onPressed:onOpen,icon:const Icon(Icons.how_to_reg),label:const Text('قبول طلبات العضوية')),
+    ]),
+  ));
+}
+
+class VipAdmissionReviewActions extends StatelessWidget {
+  final VoidCallback? onAccept,onReject;
+  final bool working;
+  const VipAdmissionReviewActions({super.key,required this.onAccept,required this.onReject,this.working=false});
+  @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(working)const Padding(padding:EdgeInsets.only(bottom:8),child:LinearProgressIndicator()),
+    FilledButton.icon(onPressed:onAccept,icon:const Icon(Icons.how_to_reg),label:const Text('قبول العضوية وتفعيلها')),
+    const SizedBox(height:5),
+    OutlinedButton(onPressed:onReject,child:const Text('رفض الطلب')),
+  ]);
+}
+
 class VipAdmissionPage extends StatelessWidget{
   final WidgetBuilder? loginBuilder;
   const VipAdmissionPage({super.key,this.loginBuilder});
@@ -141,26 +215,28 @@ class VipAdmissionReviewPage extends StatefulWidget{
   @override State<VipAdmissionReviewPage> createState()=>_VipAdmissionReviewPageState();
 }
 class _VipAdmissionReviewPageState extends State<VipAdmissionReviewPage>{
-  late final query=_db.collection('vipAdmissionRequestsV1').where('state',isEqualTo:'pending').limit(50).snapshots(includeMetadataChanges:true);
+  late final query=_pendingRequests();
   String? busyUid;
   String notice='';
   Future<void> review(QueryDocumentSnapshot<Map<String,dynamic>> doc,bool approve)async{
-    if(busyUid!=null)return;
+    final user=FirebaseAuth.instance.currentUser;
+    if(busyUid!=null||user==null||!user.emailVerified||user.uid==doc.id)return;
     final d=doc.data();
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
-      title:Text(approve?'الموافقة على الانتساب؟':'رفض الانتساب؟'),
-      content:Text(approve?'سيتم السماح لـ ${d['name']} بالدخول إلى مجتمع الأعضاء والشات والألعاب المعتمدة. لا تمنحه صلاحيات الإدارة أو العضوية المدفوعة.':'سيظهر القرار لصاحب الطلب دون إلغاء أي صلاحية موجودة.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('رجوع')),
-        FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(approve?'موافقة':'رفض'))],
-    ));
-    if(ok!=true||!mounted)return;
+    if(d['state']!='pending')return;
     setState((){busyUid=doc.id;notice='';});
     try{
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+        title:Text(approve?'قبول العضوية وتفعيلها؟':'رفض الانتساب؟'),
+        content:Text(approve?'سيتم السماح لـ ${d['name']} بالدخول إلى مجتمع الأعضاء والشات والألعاب المعتمدة. لا تمنحه صلاحيات الإدارة أو العضوية المدفوعة.':'سيظهر القرار لصاحب الطلب دون إلغاء أي صلاحية موجودة.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('رجوع')),
+          FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(approve?'تأكيد القبول':'رفض'))],
+      ));
+      if(ok!=true||!mounted||FirebaseAuth.instance.currentUser?.uid!=user.uid)return;
       final batch=_db.batch();
       batch.update(doc.reference,{'state':approve?'approved':'rejected','reviewedAt':FieldValue.serverTimestamp()});
       if(approve)batch.set(_access(doc.id),{'enabled':true},SetOptions(merge:true));
       await batch.commit().timeout(const Duration(seconds:20));
-      if(mounted)setState(()=>notice=approve?'تمت الموافقة وتفعيل إذن المجتمع.':'تم رفض الطلب.');
+      if(mounted)setState(()=>notice=approve?'تم قبول العضوية وتفعيل الدخول إلى المجتمع.':'تم رفض الطلب.');
     }catch(_){if(mounted)setState(()=>notice='تعذّر تأكيد القرار. ربما عولج الطلب مسبقاً أو تغيرت الصلاحيات. حدّث الصفحة.');}
     finally{if(mounted)setState(()=>busyUid=null);}
   }
@@ -186,11 +262,9 @@ class _VipAdmissionReviewPageState extends State<VipAdmissionReviewPage>{
           Text('${doc.data()['profession']} • ${doc.data()['region']}'),
           if((doc.data()['bio'] as String? ??'').isNotEmpty)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(doc.data()['bio'] as String)),
           const SizedBox(height:8),
-          if(busyUid==doc.id)const LinearProgressIndicator(),
-          Wrap(alignment:WrapAlignment.end,spacing:8,children:[
-            OutlinedButton(onPressed:busyUid!=null?null:()=>review(doc,false),child:const Text('رفض')),
-            FilledButton.icon(onPressed:busyUid!=null?null:()=>review(doc,true),icon:const Icon(Icons.check),label:const Text('موافقة')),
-          ]),
+          VipAdmissionReviewActions(working:busyUid==doc.id,
+            onAccept:busyUid!=null?null:()=>review(doc,true),
+            onReject:busyUid!=null?null:()=>review(doc,false)),
         ]))),
       ])));
     }),
