@@ -1,0 +1,22 @@
+// VIP member card V2. Replace the existing vipMemberProfilesV1 match only.
+// Name and position are self-described professional text, never claims or roles.
+match /vipMemberProfilesV1/{uid} {
+  allow get: if chatAllowed()
+    && exists(/databases/$(database)/documents/chatAccess/$(uid))
+    && get(/databases/$(database)/documents/chatAccess/$(uid)).data.enabled==true
+    && (!exists(/databases/$(database)/documents/chatSanctions/$(uid))
+      || get(/databases/$(database)/documents/chatSanctions/$(uid)).data.mode!='ban');
+  allow list, delete: if false;
+  allow create, update: if chatAllowed() && request.auth.uid==uid
+    && request.resource.data.keys().hasAll(['profession','bio','region','updatedAt'])
+    && request.resource.data.keys().hasOnly(['profession','bio','region','updatedAt','fullName','position'])
+    && request.resource.data.profession is string
+    && request.resource.data.profession in ['', 'موسيقيون','ممثلون','رجال وسيدات الأعمال','ستاند أب كوميدي','موزعون موسيقيون','شعراء وملحنون','محاسبون','مهندسو الصوت','تجميل','مطاعم وصالات','رعاة وإعلانات','بنوك','مراكز خيرية','تأجير سيارات ومرافقة','تجار الذهب','بناء ومشاريع','صوتيات واستديوهات','مصورون وإعلاميون','خبراء سوشيال ميديا','ديكور','إضاءة وكليبات','برامج وموظفو التلفزيون','دراما وسينما وتلفزيون','أخرى']
+    && request.resource.data.bio is string && request.resource.data.bio.size()<=500
+    && request.resource.data.region is string && request.resource.data.region.size()<=80
+    && request.resource.data.get('fullName','') is string
+    && request.resource.data.get('fullName','').size()<=80
+    && request.resource.data.get('position','') is string
+    && request.resource.data.get('position','').size()<=120
+    && request.resource.data.updatedAt==request.time;
+}
