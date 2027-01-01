@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'vip_admission_policy.dart';
 import 'vip_professions.dart';
 import 'vip_professional_rooms.dart';
+import 'vip_admin_access.dart';
+import 'vip_admin_dashboard.dart';
 
 const _gold=VipAuroraLuxury.gold;
 final _db=FirebaseFirestore.instance;
@@ -17,40 +19,24 @@ Stream<QuerySnapshot<Map<String,dynamic>>> _pendingRequests() => _db
     .collection('vipAdmissionRequestsV1').where('state',isEqualTo:'pending')
     .limit(50).snapshots(includeMetadataChanges:true);
 
-/// Visible only when the server confirms this user's admin document and
-/// authorizes the pending requests query. No new Firestore permissions.
-class VipAdmissionAdminEntry extends StatefulWidget {
+/// Existing Account and Chat entry points. Professional access remains independent;
+/// the new dashboard only appears for server-confirmed reviewers.
+class VipAdmissionAdminEntry extends StatelessWidget {
   final String uid;
   const VipAdmissionAdminEntry({super.key,required this.uid});
-  @override State<VipAdmissionAdminEntry> createState()=>_VipAdmissionAdminEntryState();
-}
-class _VipAdmissionAdminEntryState extends State<VipAdmissionAdminEntry> {
-  late Stream<DocumentSnapshot<Map<String,dynamic>>> _admin;
-  late Stream<QuerySnapshot<Map<String,dynamic>>> _pending;
-  void _bind() {
-    _admin = _db.collection('chatAdmins').doc(widget.uid).snapshots(includeMetadataChanges:true);
-    _pending = _pendingRequests();
-  }
-  @override void initState(){super.initState();_bind();}
-  @override void didUpdateWidget(covariant VipAdmissionAdminEntry oldWidget){
-    super.didUpdateWidget(oldWidget);
-    if(oldWidget.uid!=widget.uid)_bind();
-  }
-  @override Widget build(BuildContext context) {
-    final user=FirebaseAuth.instance.currentUser;
-    if(user?.uid!=widget.uid || user?.emailVerified!=true)return const SizedBox.shrink();
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      VipProfessionalRoomsEntry(uid:widget.uid),
-      StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(key:ValueKey('admin:${widget.uid}'),stream:_admin,builder:(c,a){
-      if(a.hasError||!_authoritative(a.data)||a.data!.data()?['enabled']!=true)return const SizedBox.shrink();
-      return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(key:ValueKey('pending:${widget.uid}'),stream:_pending,builder:(c,p){
-        if(p.hasError||!p.hasData||p.data!.metadata.isFromCache||p.data!.metadata.hasPendingWrites)return const SizedBox.shrink();
-        return VipAdmissionAdminTile(pendingCount:p.data!.docs.length,
-          onOpen:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionReviewPage())));
-      });
-    }),
-    ]);
-  }
+  @override Widget build(BuildContext context) => Column(
+    crossAxisAlignment:CrossAxisAlignment.stretch,
+    children:[
+      VipProfessionalRoomsEntry(uid:uid),
+      VipAdminAccessBoundary(uid:uid,hideWhenUnavailable:true,builder:(c)=>Card(
+        child:Padding(padding:const EdgeInsets.all(12),child:FilledButton.icon(
+          onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipAdministrationDashboard(
+            uid:uid,admissionBuilder:(_)=>const VipAdmissionReviewPage()))),
+          icon:const Icon(Icons.admin_panel_settings_outlined),label:const Text('مركز الإدارة'),
+        )),
+      )),
+    ],
+  );
 }
 
 class VipAdmissionAdminTile extends StatelessWidget {
