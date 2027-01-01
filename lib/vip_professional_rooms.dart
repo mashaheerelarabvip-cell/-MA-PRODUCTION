@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_aurora_luxury.dart';
 import 'vip_professions.dart';
+import 'vip_admin_access.dart';
 
 final _roomsDb = FirebaseFirestore.instance;
 const _gold = VipAuroraLuxury.gold;
@@ -237,6 +238,32 @@ class _RoomChatPageState extends State<_RoomChatPage> {
         });
       });
     }),
+  );
+}
+
+/// A direct admin-only directory: no need to enter a professional chat first.
+class VipProfessionalRoomAdminDirectory extends StatefulWidget {
+  final String uid;
+  const VipProfessionalRoomAdminDirectory({super.key,required this.uid});
+  @override State<VipProfessionalRoomAdminDirectory> createState()=>_VipProfessionalRoomAdminDirectoryState();
+}
+class _VipProfessionalRoomAdminDirectoryState extends State<VipProfessionalRoomAdminDirectory> {
+  String search='';
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('إدارة الغرف المهنية')),
+    body:VipAdminAccessBoundary(uid:widget.uid,builder:(c)=>Center(child:ConstrainedBox(
+      constraints:const BoxConstraints(maxWidth:640),child:ListView(padding:const EdgeInsets.all(12),children:[
+        TextField(onChanged:(v)=>setState(()=>search=v.trim()),decoration:const InputDecoration(
+          labelText:'البحث عن اختصاص',prefixIcon:Icon(Icons.search))),
+        const SizedBox(height:12),
+        for(final room in vipProfessions.where((r)=>r.contains(search)))Card(child:ListTile(
+          leading:const Icon(Icons.meeting_room_outlined,color:_gold),title:Text(room),trailing:const Icon(Icons.chevron_left),
+          onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipAdminAccessBoundary(
+            uid:widget.uid,standaloneRoute:true,builder:(_)=>_RoomAdminPage(room:room)))),
+        )),
+        if(!vipProfessions.any((r)=>r.contains(search)))const Padding(padding:EdgeInsets.all(16),child:Text('لا يوجد اختصاص مطابق.')),
+      ]),
+    ))),
   );
 }
 

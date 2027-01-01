@@ -1,0 +1,42 @@
+name: Check admin dashboard
+on:
+  pull_request:
+    branches: [update-43-audience-moderation]
+    paths: ['lib/vip_admin_*.dart','lib/vip_admission_page.dart','lib/vip_professional_rooms.dart','lib/vip_audience_moderation.dart','test/vip_admin_dashboard_test.dart','test/vip_admission_admin_test.dart','tests/admission/admin-dashboard.test.mjs','.github/workflows/admin-dashboard-check.yml','firebase/*.rules.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dashboard-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tests/admission
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-audit --no-fund
+      - run: npx firebase emulators:exec --only firestore --project demo-vip-admission 'node admin-dashboard.test.mjs'
+  dashboard-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+      - run: flutter test test/vip_admin_dashboard_test.dart test/vip_admission_admin_test.dart test/vip_audience_moderation_test.dart
+      - run: flutter build web --release
