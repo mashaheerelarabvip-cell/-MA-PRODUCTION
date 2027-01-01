@@ -1,0 +1,142 @@
+// Free, voluntary audience community. Insert within the existing database match.
+// Requires admission helpers (Update 31) and profile social helpers (Update 35).
+// Never grants chatAccess, chatAdmins, professional-room membership or paid status.
+// Official/legacy membership records reserve that account for the separate official area.
+function auProfile(uid) { return /databases/$(database)/documents/vipAudienceMembersV1/$(uid); }
+function auDirectory(uid) { return /databases/$(database)/documents/vipAudienceDirectoryV1/$(uid); }
+function auOfficial(uid) {
+  return exists(vaAccess(uid)) || (exists(vaPath(uid)) && get(vaPath(uid)).data.state == 'approved');
+}
+function auEligible(uid) { return !auOfficial(uid) && !exists(vaSanction(uid)) && !exists(vaAdminPath(uid)); }
+function auPosting(uid) { return /databases/$(database)/documents/vipAudiencePostingV1/$(uid); }
+function auPost(id) { return /databases/$(database)/documents/vipAudiencePostsV1/$(id); }
+function auActive(uid) {
+  return get(auProfile(uid)).data.active == true && auEligible(uid);
+}
+function auReady() { return vaSigned() && auActive(request.auth.uid); }
+function auSelf(uid) { return vaSigned() && request.auth.uid == uid; }
+function auProfileShape(d) {
+  return d.keys().hasAll(['displayName','active','createdAt','updatedAt'])
+    && d.keys().hasOnly(['displayName','active','createdAt','updatedAt'])
+    && d.displayName is string && d.displayName.size() > 0 && d.displayName.size() <= 80
+    && d.active is bool && d.createdAt is timestamp && d.updatedAt == request.time;
+}
+function auDirectoryAfter(uid) {
+  return existsAfter(auDirectory(uid)) && getAfter(auDirectory(uid)).data.active == true;
+}
+match /vipAudienceMembersV1/{uid} {
+  // Profile names can only be fetched individually, with a fresh official-status check.
+  allow get: if auSelf(uid) || vaReviewer() || (auReady() && auActive(uid));
+  allow list: if false;
+  allow create: if auSelf(uid) && auEligible(uid) && auProfileShape(request.resource.data)
+    && request.resource.data.active == true && request.resource.data.createdAt == request.time && auDirectoryAfter(uid);
+  allow update: if auSelf(uid) && auProfileShape(request.resource.data)
+    && request.resource.data.createdAt == resource.data.createdAt
+    && ((request.resource.data.active && auEligible(uid) && auDirectoryAfter(uid))
+      || (!request.resource.data.active && !existsAfter(auDirectory(uid))));
+  allow delete: if false;
+}
+// A directory stub carries no name or professional data. Promoted/withdrawn members' stale
+// stubs cannot resolve to a profile; the UI hides them, and an owner may remove their own stub.
+match /vipAudienceDirectoryV1/{uid} {
+  allow get: if auSelf(uid) || vaReviewer() || auReady();
+  allow list: if auReady() && request.query.limit != null && request.query.limit <= 50;
+  allow create, update: if auSelf(uid) && auEligible(uid)
+    && request.resource.data.keys().hasAll(['active','updatedAt'])
+    && request.resource.data.keys().hasOnly(['active','updatedAt'])
+    && request.resource.data.active == true && request.resource.data.updatedAt == request.time
+    && existsAfter(auProfile(uid)) && getAfter(auProfile(uid)).data.active == true
+    && getAfter(auProfile(uid)).data.updatedAt == request.time;
+  allow delete: if auSelf(uid) && existsAfter(auProfile(uid)) && getAfter(auProfile(uid)).data.active == false;
+}
+function auPostShape(d,uid) {
+  return d.keys().hasAll(['authorUid','text','createdAt']) && d.keys().hasOnly(['authorUid','text','createdAt'])
+    && d.authorUid == uid && d.text is string && d.text.size() > 0 && d.text.size() <= 500
+    && d.createdAt == request.time;
+}
+function auCooldown(uid) {
+  return !exists(auPosting(uid)) || (get(auPosting(uid)).data.lastAt is timestamp
+    && request.time >= get(auPosting(uid)).data.lastAt + duration.value(15,'s'));
+}
+function auPostState(d, id) {
+  return d.keys().hasAll(['lastPostId','lastAt']) && d.keys().hasOnly(['lastPostId','lastAt'])
+    && d.lastPostId == id && d.lastAt == request.time;
+}
+match /vipAudiencePostingV1/{uid} {
+  allow get: if auSelf(uid);
+  allow list, delete: if false;
+  allow create, update: if auSelf(uid) && auReady() && auCooldown(uid)
+    && request.resource.data.lastPostId is string && request.resource.data.lastPostId.matches('^[A-Za-z0-9]{20}$')
+    && auPostState(request.resource.data,request.resource.data.lastPostId)
+    && !exists(auPost(request.resource.data.lastPostId))
+    && existsAfter(auPost(request.resource.data.lastPostId))
+    && auPostShape(getAfter(auPost(request.resource.data.lastPostId)).data,uid);
+}
+match /vipAudiencePostsV1/{id} {
+  allow get: if auReady() || vaReviewer();
+  allow list: if (auReady() || vaReviewer()) && request.query.limit != null && request.query.limit <= 50;
+  allow create: if auReady() && id.matches('^[A-Za-z0-9]{20}$') && auCooldown(request.auth.uid)
+    && auPostShape(request.resource.data,request.auth.uid)
+    && existsAfter(auPosting(request.auth.uid)) && auPostState(getAfter(auPosting(request.auth.uid)).data,id);
+  allow delete: if (vaSigned() && request.auth.uid == resource.data.authorUid) || vaReviewer();
+  allow update: if false;
+}
+match /vipAudienceReportsV1/{id} {
+  allow get: if vaReviewer();
+  allow list: if vaReviewer() && request.query.limit != null && request.query.limit <= 50;
+  allow create: if auReady() && request.resource.data.keys().hasAll(['postId','reporterUid','reason','createdAt'])
+    && request.resource.data.keys().hasOnly(['postId','reporterUid','reason','createdAt'])
+    && request.resource.data.reporterUid == request.auth.uid && request.resource.data.postId is string
+    && request.resource.data.postId.matches('^[A-Za-z0-9]{20}$') && id == request.resource.data.postId + '_' + request.auth.uid
+    && exists(auPost(request.resource.data.postId)) && request.resource.data.reason is string
+    && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 200
+    && request.resource.data.createdAt == request.time;
+  allow delete: if vaReviewer();
+  allow update: if false;
+}
+// Audience-only social namespace: a person opts in before interacting. No VIP data is exposed.
+// Both required mirrored creates independently validate their endpoint. This keeps the
+// full official-status + block checks within Firestore's per-operation document-read limit.
+function auSocialSource(source,target) {
+  return auReady() && request.auth.uid == source && source != target;
+}
+function auSocialTarget(source,target) {
+  return auSelf(source) && source != target && auActive(target) && !vsBlocked(source,target);
+}
+function auSocialRemove(source,target) { return vaSigned() && (request.auth.uid == source || request.auth.uid == target); }
+function auSocialRead(uid) { return auReady() && auActive(uid); }
+function auSocialList(uid) { return auSocialRead(uid) && request.query.limit != null && request.query.limit <= 5000; }
+function auFollowing(source,target) { return /databases/$(database)/documents/vipAudienceSocialV1/$(source)/following/$(target); }
+function auFollower(source,target) { return /databases/$(database)/documents/vipAudienceSocialV1/$(target)/followers/$(source); }
+function auLikeGiven(source,target) { return /databases/$(database)/documents/vipAudienceSocialV1/$(source)/givenLikes/$(target); }
+function auLikeReceived(source,target) { return /databases/$(database)/documents/vipAudienceSocialV1/$(target)/likes/$(source); }
+match /vipAudienceSocialV1/{uid}/following/{target} {
+  allow get: if auSocialRead(uid);
+  allow list: if auSocialList(uid);
+  allow create: if auSocialSource(uid,target) && vsEdge(request.resource.data) && vsPaired(auFollower(uid,target));
+  allow delete: if auSocialRemove(uid,target) && !existsAfter(auFollower(uid,target));
+  allow update: if false;
+}
+match /vipAudienceSocialV1/{uid}/followers/{source} {
+  allow get: if auSocialRead(uid);
+  allow list: if auSocialList(uid);
+  allow create: if auSocialTarget(source,uid) && vsEdge(request.resource.data) && vsPaired(auFollowing(source,uid));
+  allow delete: if auSocialRemove(source,uid) && !existsAfter(auFollowing(source,uid));
+  allow update: if false;
+}
+// The received-like counter is unchanged. A private outgoing marker makes both sides'
+// official-status checks atomic without exceeding the per-operation read budget.
+match /vipAudienceSocialV1/{uid}/givenLikes/{target} {
+  allow get: if auSelf(uid) && auReady();
+  allow list: if false;
+  allow create: if auSocialSource(uid,target) && vsEdge(request.resource.data) && vsPaired(auLikeReceived(uid,target));
+  allow delete: if auSocialRemove(uid,target) && !existsAfter(auLikeReceived(uid,target));
+  allow update: if false;
+}
+match /vipAudienceSocialV1/{uid}/likes/{source} {
+  allow get: if auSocialRead(uid);
+  allow list: if auSocialList(uid);
+  allow create: if auSocialTarget(source,uid) && vsEdge(request.resource.data) && vsPaired(auLikeGiven(source,uid));
+  allow delete: if auSocialRemove(source,uid) && !existsAfter(auLikeGiven(source,uid));
+  allow update: if false;
+}

@@ -13,6 +13,7 @@ import 'vip_aurora_luxury.dart';
 import 'vip_chat_photos.dart';
 import 'vip_member_page.dart';
 import 'vip_admission_page.dart';
+import 'vip_audience_page.dart';
 import 'news.dart';
 import 'vip_reels.dart';
 import 'vip_pk_page.dart';
@@ -730,6 +731,8 @@ class _ShellState extends State<Shell> {
                   'تسجيل الدخول / حسابي',
                   openAccount,
                 ),
+                action('دخول مجتمع الجمهور المجاني', () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => VipAudiencePage(loginBuilder: (_) => const AccountPage())))),
                 action('طلب الانتساب • متابعة الطلب', () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => VipAdmissionPage(loginBuilder: (_) => const AccountPage())))),
               ],
@@ -750,6 +753,7 @@ class _ShellState extends State<Shell> {
         appBar: AppBar(
           backgroundColor: VipAuroraLuxury.velvet,
           actions: [
+            IconButton(icon: const Icon(Icons.groups_outlined,color:gold),tooltip:'مجتمع الجمهور',onPressed:()=>Navigator.push(context, MaterialPageRoute(builder:(_)=>VipAudiencePage(loginBuilder:(_)=>const AccountPage())))),
             IconButton(icon: const Icon(Icons.video_library_outlined,color:gold),tooltip:'VIP Reels',onPressed:()=>detail('VIP Reels')),
             IconButton(
               icon: const Icon(
@@ -1090,6 +1094,8 @@ class _AccountPageState extends State<AccountPage> {
                   const Text('لم يشارك مزوّد الدخول بريدك الإلكتروني. سجّل الدخول باستخدام بريد مؤكد لتفعيل العضوية.',
                     textAlign: TextAlign.center),
                 if (user.emailVerified) ...[
+                  FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAudiencePage())),
+                    icon:const Icon(Icons.groups_outlined),label:const Text('مجتمع الجمهور المجاني')),
                   VipAdmissionAdminEntry(key:ValueKey('admission-admin:${user.uid}'),uid:user.uid),
                   FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionPage())),
                     icon:const Icon(Icons.assignment_ind_outlined),label:const Text('طلب الانتساب / متابعة الطلب')),
