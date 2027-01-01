@@ -1,0 +1,63 @@
+name: Android preview — test-signed APK only
+on:
+  pull_request:
+    branches: [update-46-release-candidate]
+    paths: ['lib/main_android.dart','lib/vip_android_preview_config.dart','test/vip_android_preview_config_test.dart','tools/android/**','.github/workflows/android-preview-check.yml','VIP_ANDROID_PREVIEW_SETUP.md']
+permissions:
+  contents: read
+jobs:
+  android-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare Android project with original logo
+        run: |
+          flutter --version
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=android --project-name arab_vip --org com.mashaheerelarabvip --no-pub .
+          cp main.dart news.dart lib/
+          python3 tools/android/configure_preview.py
+          flutter pub get
+          cat > android-preview-icons.yaml <<'ICONS'
+          flutter_launcher_icons:
+            android: true
+            ios: false
+            image_path: assets/logo.png
+            min_sdk_android: 24
+          ICONS
+          dart run flutter_launcher_icons -f android-preview-icons.yaml
+      - name: Check isolated configuration guard
+        run: flutter test test/vip_android_preview_config_test.dart
+      - name: Compile test-signed APK (no production signing)
+        run: |
+          flutter build apk --release --target lib/main_android.dart
+          test -s build/app/outputs/flutter-apk/app-release.apk
+      - name: Verify APK identity and test signature
+        run: |
+          mkdir -p "$RUNNER_TEMP/android-preview-output"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/android-preview-output/MA_Production_Android_PREVIEW.apk"
+          APK="$RUNNER_TEMP/android-preview-output/MA_Production_Android_PREVIEW.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/android-preview-output/signature.txt"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/android-preview-output/package.txt"
+          grep -F "package: name='com.mashaheerelarabvip.preview'" "$RUNNER_TEMP/android-preview-output/package.txt"
+          grep -F 'CN=Android Debug' "$RUNNER_TEMP/android-preview-output/signature.txt"
+          (cd "$RUNNER_TEMP/android-preview-output" && sha256sum MA_Production_Android_PREVIEW.apk > SHA256.txt)
+          printf '%s\n' 'Test-signed Android APK, not a production release.' 'Default app opens a hold screen with Firebase disabled.' 'No production signing, Play Store upload or deployment.' "Checked-out SHA: $GITHUB_SHA" "Workflow: $GITHUB_RUN_ID" > "$RUNNER_TEMP/android-preview-output/README.txt"
+      - name: Retain APK for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: MA_Production_Android_PREVIEW_APK
+          path: ${{ runner.temp }}/android-preview-output/
+          retention-days: 7
