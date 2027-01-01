@@ -1,0 +1,70 @@
+// Update 34: add inside the existing database match, alongside VIP admission V1.
+// The approved admission profession is immutable to the member.
+// Extra grants and blocks are admin-only and never grant general chat access.
+function vrProfessions() { return ['موسيقيون','ممثلون','رجال وسيدات الأعمال','ستاند أب كوميدي','موزعون موسيقيون','شعراء وملحنون','محاسبون','مهندسو الصوت','تجميل','مطاعم وصالات','رعاة وإعلانات','بنوك','مراكز خيرية','تأجير سيارات ومرافقة','تجار الذهب','بناء ومشاريع','صوتيات واستديوهات','مصورون وإعلاميون','خبراء سوشيال ميديا','ديكور','إضاءة وكليبات','برامج وموظفو التلفزيون','دراما وسينما وتلفزيون','أخرى']; }
+function vrActive(uid) {
+  return vaAdmitted(uid) && !exists(vaSanction(uid));
+}
+function vrSignedActive() {
+  return vaSigned() && vrActive(request.auth.uid);
+}
+function vrMemberPath(uid) {
+  return /databases/$(database)/documents/vipProfessionMembershipsV1/$(uid);
+}
+function vrPrimary(uid, room) {
+  return exists(vaPath(uid)) && get(vaPath(uid)).data.state == 'approved'
+    && get(vaPath(uid)).data.profession == room;
+}
+function vrRoom(room) {
+  return room in vrProfessions();
+}
+function vrMayEnter(room) {
+  return vrRoom(room) && vrSignedActive() &&
+    (vaReviewer() ||
+      ((!exists(vrMemberPath(request.auth.uid))
+        || !(room in get(vrMemberPath(request.auth.uid)).data.blocked))
+        && (vrPrimary(request.auth.uid,room)
+          || (exists(vrMemberPath(request.auth.uid))
+            && room in get(vrMemberPath(request.auth.uid)).data.grants))));
+}
+function vrList(d, key) {
+  return d[key] is list && d[key].size() <= vrProfessions().size()
+    && d[key].hasOnly(vrProfessions()) && d[key].size() == d[key].toSet().size();
+}
+function vrState(d, uid) {
+  return d.keys().hasAll(['uid','grants','pending','blocked','updatedAt'])
+    && d.keys().hasOnly(['uid','grants','pending','blocked','updatedAt'])
+    && d.uid == uid && vrList(d,'grants') && vrList(d,'pending') && vrList(d,'blocked')
+    && !d.grants.hasAny(d.pending) && !d.grants.hasAny(d.blocked)
+    && !d.pending.hasAny(d.blocked) && d.updatedAt == request.time;
+}
+function vrSelf(uid) { return vrSignedActive() && request.auth.uid == uid; }
+function vrRequestUpdate(uid, old, d) {
+  return vrSelf(uid) && vrState(d,uid)
+    && d.grants == old.grants && d.blocked == old.blocked
+    && d.pending.hasAll(old.pending) && d.pending.size() == old.pending.size() + 1;
+}
+match /vipProfessionMembershipsV1/{uid} {
+  allow get: if vrSelf(uid) || vaReviewer();
+  allow list: if vaReviewer() && request.query.limit != null && request.query.limit <= 50;
+  allow create: if vrState(request.resource.data,uid) &&
+    ((vrSelf(uid) && request.resource.data.grants.size() == 0
+      && request.resource.data.blocked.size() == 0 && request.resource.data.pending.size() == 1)
+    || (vaReviewer() && (request.resource.data.grants.size() == 0 || vrActive(uid))));
+  allow update: if vrRequestUpdate(uid,resource.data,request.resource.data)
+    || (vaReviewer() && vrState(request.resource.data,uid)
+      && (resource.data.grants.hasAll(request.resource.data.grants) || vrActive(uid)));
+  allow delete: if false;
+}
+match /vipProfessionRoomsV1/{room}/messages/{messageId} {
+  allow get: if vrMayEnter(room);
+  allow list: if vrMayEnter(room) && request.query.limit != null && request.query.limit <= 100;
+  allow create: if vrMayEnter(room)
+    && request.resource.data.keys().hasAll(['senderUid','text','createdAt'])
+    && request.resource.data.keys().hasOnly(['senderUid','text','createdAt'])
+    && request.resource.data.senderUid == request.auth.uid
+    && request.resource.data.text is string && request.resource.data.text.size() > 0
+    && request.resource.data.text.size() <= 1000 && request.resource.data.createdAt == request.time;
+  allow update: if false;
+  allow delete: if vrRoom(room) && vaReviewer();
+}

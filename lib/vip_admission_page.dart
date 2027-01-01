@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_admission_policy.dart';
 import 'vip_professions.dart';
+import 'vip_professional_rooms.dart';
 
 const _gold=VipAuroraLuxury.gold;
 final _db=FirebaseFirestore.instance;
@@ -38,14 +39,17 @@ class _VipAdmissionAdminEntryState extends State<VipAdmissionAdminEntry> {
   @override Widget build(BuildContext context) {
     final user=FirebaseAuth.instance.currentUser;
     if(user?.uid!=widget.uid || user?.emailVerified!=true)return const SizedBox.shrink();
-    return StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(key:ValueKey('admin:${widget.uid}'),stream:_admin,builder:(c,a){
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      VipProfessionalRoomsEntry(uid:widget.uid),
+      StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(key:ValueKey('admin:${widget.uid}'),stream:_admin,builder:(c,a){
       if(a.hasError||!_authoritative(a.data)||a.data!.data()?['enabled']!=true)return const SizedBox.shrink();
       return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(key:ValueKey('pending:${widget.uid}'),stream:_pending,builder:(c,p){
         if(p.hasError||!p.hasData||p.data!.metadata.isFromCache||p.data!.metadata.hasPendingWrites)return const SizedBox.shrink();
         return VipAdmissionAdminTile(pendingCount:p.data!.docs.length,
           onOpen:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionReviewPage())));
       });
-    });
+    }),
+    ]);
   }
 }
 
@@ -185,6 +189,9 @@ class _AdmissionMemberState extends State<_AdmissionMember>{
             Text(restricted?'هذا الحساب مقيّد حالياً':admitted?'عضويتك مفعّلة':'طلب انتساب مشاهير العرب',style:const TextStyle(color:_gold,fontSize:23,fontWeight:FontWeight.bold),textAlign:TextAlign.center),
             Text(restricted?'تواصل مع الإدارة لمراجعة الحالة.':admitted?'لديك إذن الدخول إلى مجتمع الأعضاء.':'الانتساب إلى المجتمع يتطلب موافقة الإدارة؛ لا يوجد دفع من هذه الصفحة.',textAlign:TextAlign.center),
           ])),
+          if(admitted&&!restricted)FilledButton.icon(
+            onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipProfessionalRoomsPage())),
+            icon:const Icon(Icons.groups_rounded),label:const Text('الغرف المهنية الذكية')),
           if(moderator)FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAdmissionReviewPage())),
             icon:const Icon(Icons.admin_panel_settings_outlined),label:const Text('لوحة الإدارة • طلبات الانتساب')),
           if(!admitted&&!restricted)StreamBuilder<DocumentSnapshot<Map<String,dynamic>>>(stream:request,builder:(c,r){
