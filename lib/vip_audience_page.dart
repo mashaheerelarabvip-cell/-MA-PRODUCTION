@@ -7,6 +7,7 @@ import 'vip_audience_activity.dart';
 import 'vip_audience_directory_tools.dart';
 import 'vip_audience_my_posts.dart';
 import 'vip_audience_follow_feed.dart';
+import 'vip_audience_post_likes.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -310,6 +311,7 @@ class _AudienceFeedState extends State<_AudienceFeed> {
         ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:const CircleAvatar(child:Icon(Icons.person_outline)),
           title:Text(confirmedName,maxLines:1,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:()=>_openMember(context,author)),
       Text(body),
+      VipAudiencePostLikes(key:ValueKey('likes:${widget.viewer}:${p.id}:$author'),viewer:widget.viewer,author:author,postId:p.id),
       Row(mainAxisAlignment:MainAxisAlignment.end,children:[
         TextButton.icon(onPressed:()=>report(p),icon:const Icon(Icons.flag_outlined),label:const Text('بلاغ')),
         if(author==widget.viewer)TextButton.icon(onPressed:()=>remove(p),icon:const Icon(Icons.delete_outline),label:const Text('حذف')),

@@ -1,0 +1,39 @@
+// Update 41: audience post likes, separate from member-profile likes and VIP.
+// Add only after Update 36's audience rules, inside the database match.
+// The paired writes split actor/author eligibility and block checks so each
+// operation remains within Firestore's document-access limits.
+function aplIncoming(postId,uid) {
+  return /databases/$(database)/documents/vipAudiencePostsV1/$(postId)/likes/$(uid);
+}
+function aplGiven(uid,postId) {
+  return /databases/$(database)/documents/vipAudiencePostLikesV1/$(uid)/given/$(postId);
+}
+function aplAuthor(postId) { return get(auPost(postId)).data.authorUid; }
+function aplActor(uid,postId) {
+  let author = aplAuthor(postId);
+  return auReady() && request.auth.uid == uid && author is string && author != uid
+    && !exists(/databases/$(database)/documents/chatBlocks/$(uid)/members/$(author));
+}
+function aplTarget(uid,postId) {
+  let author = aplAuthor(postId);
+  return auSelf(uid) && author is string && author != uid && auActive(author)
+    && !exists(/databases/$(database)/documents/chatBlocks/$(author)/members/$(uid));
+}
+function aplRead(postId) { return auReady() && exists(auPost(postId)); }
+match /vipAudiencePostsV1/{postId}/likes/{uid} {
+  // A count uses the same bounded list permission; no actor names are stored.
+  allow get: if aplRead(postId);
+  allow list: if aplRead(postId) && request.query.limit != null && request.query.limit <= 5000;
+  allow create: if aplTarget(uid,postId) && vsEdge(request.resource.data)
+    && vsPaired(aplGiven(uid,postId));
+  allow delete: if auSelf(uid) && !existsAfter(aplGiven(uid,postId));
+  allow update: if false;
+}
+match /vipAudiencePostLikesV1/{uid}/given/{postId} {
+  allow get: if auSelf(uid) && auReady();
+  allow list: if false;
+  allow create: if aplActor(uid,postId) && vsEdge(request.resource.data)
+    && vsPaired(aplIncoming(postId,uid));
+  allow delete: if auSelf(uid) && !existsAfter(aplIncoming(postId,uid));
+  allow update: if false;
+}
