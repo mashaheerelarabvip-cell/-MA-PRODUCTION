@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import { initializeTestEnvironment,assertSucceeds,assertFails } from '@firebase/rules-unit-testing';
 import { doc,setDoc,updateDoc,getDoc,getDocs,collection,serverTimestamp,writeBatch,Timestamp,query,limit,deleteDoc } from 'firebase/firestore';
 const fragment=fs.readFileSync('../../firebase/vip_admission.rules.txt','utf8');
+const roomFragment=fs.readFileSync('../../firebase/vip_professional_rooms.rules.txt','utf8');
 const base=`rules_version = '2'; service cloud.firestore { match /databases/{database}/documents {
   function signed() {return request.auth != null && request.auth.token.email_verified==true;}
   match /chatAccess/{uid} {allow get: if signed() && request.auth.uid==uid; allow list, write: if false;}
   match /chatAdmins/{uid} {allow get: if signed() && request.auth.uid==uid; allow write,list: if false;}
   match /chatSanctions/{uid} {allow get: if signed() && request.auth.uid==uid; allow write,list: if false;}
   ${fragment}
+  ${roomFragment}
   match /{document=**} {allow read,write: if false;}
 }}`;
 const env=await initializeTestEnvironment({projectId:'demo-vip-admission',firestore:{rules:base}});
@@ -90,5 +92,72 @@ try{
   await env.withSecurityRulesDisabled(ctx=>setDoc(sanction(ctx.firestore(),'carol'),{mode:'ban'}));
   await assertFails(decision(admin,'carol','approved'));
   await assertSucceeds(decision(admin,'carol','rejected',false));
+
+  // Update 34: automatic room admission is derived from the approved application.
+  const music='موسيقيون', social='خبراء سوشيال ميديا', actors='ممثلون';
+  const memberships=(db,uid)=>doc(db,'vipProfessionMembershipsV1',uid);
+  const rooms=(db,room)=>collection(db,'vipProfessionRoomsV1',room,'messages');
+  const msg=(db,room,id)=>doc(rooms(db,room),id);
+  const chat=(uid,text='Hello')=>({senderUid:uid,text,createdAt:tick()});
+  const state=(uid,grants=[],pending=[],blocked=[])=>({uid,grants,pending,blocked,updatedAt:tick()});
+  const readRoom=(db,room)=>getDocs(query(rooms(db,room),limit(100)));
+
+  await assertSucceeds(setDoc(msg(alice,music,'a'),chat('alice')));
+  await assertSucceeds(readRoom(alice,music));
+  await assertSucceeds(setDoc(msg(bob,social,'b'),chat('bob')));
+  await assertFails(readRoom(alice,social));
+  await assertFails(getDoc(msg(alice,social,'b')));
+  await assertFails(setDoc(msg(alice,social,'x'),chat('alice')));
+  await assertFails(setDoc(msg(alice,music,'spoof'),chat('bob')));
+  await assertFails(setDoc(msg(alice,'unknown','x'),chat('alice')));
+  await assertFails(getDocs(rooms(alice,music)));
+  await assertFails(readRoom(member,music)); // manual admission isn't proof of a profession
+  await assertFails(readRoom(outsider,music));
+  await assertFails(readRoom(muted,music));
+  await assertFails(readRoom(unverified,music));
+  await assertFails(readRoom(env.unauthenticatedContext().firestore(),music));
+
+  await assertFails(setDoc(memberships(alice,'alice'),state('alice',[social])));
+  await assertFails(setDoc(memberships(alice,'bob'),state('bob',[],[social])));
+  await assertFails(setDoc(memberships(alice,'alice'),state('alice',[],['unknown'])));
+  await assertFails(setDoc(memberships(alice,'alice'),state('alice',[],[social,actors])));
+  await assertSucceeds(setDoc(memberships(alice,'alice'),state('alice',[],[social])));
+  await assertFails(readRoom(alice,social));
+  await assertFails(getDoc(memberships(bob,'alice')));
+  await assertFails(updateDoc(memberships(alice,'alice'),{grants:[social],pending:[],updatedAt:tick()}));
+  await assertFails(updateDoc(memberships(alice,'alice'),{blocked:[music],updatedAt:tick()}));
+  await assertFails(updateDoc(memberships(member,'alice'),{grants:[social],pending:[],updatedAt:tick()}));
+  await assertFails(updateDoc(memberships(muted,'alice'),{grants:[social],pending:[],updatedAt:tick()}));
+  await assertFails(getDocs(query(collection(alice,'vipProfessionMembershipsV1'),limit(50))));
+  await assertSucceeds(getDocs(query(collection(admin,'vipProfessionMembershipsV1'),limit(50))));
+  await assertFails(setDoc(memberships(admin,'outsider'),state('outsider',[music])));
+  await assertSucceeds(setDoc(memberships(admin,'alice'),state('alice',[social])));
+  await assertSucceeds(readRoom(alice,music));
+  await assertSucceeds(readRoom(alice,social));
+  await assertSucceeds(setDoc(msg(alice,social,'a2'),chat('alice')));
+  await assertFails(readRoom(alice,actors));
+  await assertFails(deleteDoc(msg(alice,social,'b')));
+  await assertFails(updateDoc(msg(alice,music,'a'),{text:'changed'}));
+  await assertSucceeds(readRoom(admin,actors));
+  await assertSucceeds(deleteDoc(msg(admin,social,'b')));
+  await assertSucceeds(setDoc(memberships(admin,'alice'),state('alice',[social],[],[music])));
+  await assertFails(readRoom(alice,music));
+  await assertFails(setDoc(msg(alice,music,'after-block'),chat('alice')));
+  await assertFails(updateDoc(memberships(alice,'alice'),{blocked:[],updatedAt:tick()}));
+  await assertSucceeds(readRoom(alice,social));
+  await assertSucceeds(setDoc(memberships(admin,'alice'),state('alice',[social])));
+  await assertSucceeds(readRoom(alice,music));
+  await assertSucceeds(updateDoc(memberships(alice,'alice'),{pending:[actors],updatedAt:tick()}));
+  await assertSucceeds(setDoc(memberships(admin,'alice'),state('alice',[social]))); // reject
+  await assertFails(readRoom(alice,actors));
+  await env.withSecurityRulesDisabled(ctx=>setDoc(sanction(ctx.firestore(),'alice'),{mode:'ban'}));
+  await assertFails(readRoom(alice,music));
+  await assertFails(readRoom(alice,social));
+  await env.withSecurityRulesDisabled(ctx=>deleteDoc(sanction(ctx.firestore(),'alice')));
+  await env.withSecurityRulesDisabled(ctx=>updateDoc(access(ctx.firestore(),'alice'),{enabled:false}));
+  await assertFails(readRoom(alice,music));
+  await assertFails(readRoom(alice,social));
+  console.log('Update 34: automatic admission, cross-room denial, additional requests, reviewer grants, room blocks, revocation and moderation: PASS');
+
   console.log('VIP admission: verified email, private requests, reviewer roles, atomic approval, rejection/cooldown, existing grants and sanctions: PASS');
 }finally{await env.cleanup();}

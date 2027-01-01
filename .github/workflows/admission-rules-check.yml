@@ -2,10 +2,10 @@ name: Test VIP admission Firestore security
 on:
   pull_request:
     branches: [main]
-    paths: ['firebase/vip_admission.rules.txt','tests/admission/**','.github/workflows/admission-rules-check.yml']
+    paths: ['firebase/vip_admission.rules.txt','firebase/vip_professional_rooms.rules.txt','tests/admission/**','.github/workflows/admission-rules-check.yml']
   push:
     branches: [main]
-    paths: ['firebase/vip_admission.rules.txt','tests/admission/**','.github/workflows/admission-rules-check.yml']
+    paths: ['firebase/vip_admission.rules.txt','firebase/vip_professional_rooms.rules.txt','tests/admission/**','.github/workflows/admission-rules-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
