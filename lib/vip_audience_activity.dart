@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_aurora_luxury.dart';
+import 'vip_audience_ui.dart';
 
 enum VipAudienceActivityKind { follow, like }
 
@@ -70,6 +71,7 @@ class _VipAudienceActivityState extends State<VipAudienceActivity> {
       .limit(_activityLimit)
       .snapshots(includeMetadataChanges: true);
 
+  late final _auth = FirebaseAuth.instance.userChanges();
   late final _followers = _incoming('followers');
   late final _likes = _incoming('likes');
 
@@ -85,7 +87,7 @@ class _VipAudienceActivityState extends State<VipAudienceActivity> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.userChanges(),
+      stream: _auth,
       builder: (context, user) {
         if (user.data?.uid != widget.viewer || user.data?.emailVerified != true) {
           return _notice('نشاط الجمهور غير متاح لهذا الحساب.');
@@ -107,41 +109,21 @@ class _VipAudienceActivityState extends State<VipAudienceActivity> {
                 ..._events(followers.data!, VipAudienceActivityKind.follow),
                 ..._events(likes.data!, VipAudienceActivityKind.like),
               ], kind: selected);
-              return Column(children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text('آخر نشاط لحسابك', style: Theme.of(context)
-                          .textTheme.titleLarge?.copyWith(
-                          color: VipAuroraLuxury.gold, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 4),
-                      const Text('آخر 20 متابعة و20 إعجابًا حاليًا، وليس سجلًا دائمًا.'),
-                      const SizedBox(height: 8),
-                      Wrap(spacing: 8, runSpacing: 4, children: [
-                        _filter('الكل', null),
-                        _filter('المتابعات', VipAudienceActivityKind.follow),
-                        _filter('الإعجابات', VipAudienceActivityKind.like),
-                      ]),
-                    ]),
-                ),
-                Expanded(child: events.isEmpty
-                  ? _notice('لا توجد تفاعلات حالية في هذه القائمة.')
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                      itemCount: events.length,
-                      itemBuilder: (context, index) => _ActivityTile(
-                        key: ValueKey(events[index].key),
-                        viewer: widget.viewer,
-                        event: events[index],
-                        onOpenMember: widget.onOpenMember,
-                      ),
-                    )),
-                const Padding(padding: EdgeInsets.fromLTRB(12, 4, 12, 10),
-                  child: Text('تظهر ملفات أعضاء الجمهور المؤهلين فقط.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12))),
-              ]);
+              return VipAudienceLazyList<VipAudienceActivityEvent>(
+                items:events,idOf:(e)=>e.key,
+                header:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                  Text('آخر نشاط لحسابك',style:Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color:VipAuroraLuxury.gold,fontWeight:FontWeight.bold)),
+                  const SizedBox(height:4),
+                  const Text('آخر 20 متابعة و20 إعجابًا حاليًا، وليس سجلًا دائمًا.'),
+                  const SizedBox(height:8),
+                  Wrap(spacing:8,runSpacing:4,children:[_filter('الكل',null),
+                    _filter('المتابعات',VipAudienceActivityKind.follow),_filter('الإعجابات',VipAudienceActivityKind.like)]),
+                ]),
+                itemBuilder:(c,event)=>_ActivityTile(key:ValueKey(event.key),viewer:widget.viewer,event:event,onOpenMember:widget.onOpenMember),
+                footer:Padding(padding:const EdgeInsets.all(10),child:Text(events.isEmpty?
+                  'لا توجد تفاعلات حالية في هذه القائمة.':'تظهر ملفات أعضاء الجمهور المؤهلين فقط.',textAlign:TextAlign.center)),
+              );
             },
           ),
         );

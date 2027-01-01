@@ -1,0 +1,45 @@
+name: Check audience performance and layout
+on:
+  pull_request:
+    branches: [update-44-admin-dashboard]
+    paths: ['lib/vip_audience_*.dart','lib/vip_admin_*.dart','test/**','tests/admission/**','.github/workflows/audience-polish-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audience-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests/admission
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-audit --no-fund
+      - run: npx firebase emulators:exec --only firestore --project demo-vip-admission 'node audience-post-likes.test.mjs && node audience-comments.test.mjs && node audience-moderation.test.mjs && node admin-dashboard.test.mjs'
+  audience-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+      - run: |
+          mapfile -t tracked_tests < <(git ls-files 'test/*_test.dart')
+          test "${#tracked_tests[@]}" -gt 0
+          flutter test "${tracked_tests[@]}"
+      - run: flutter build web --release

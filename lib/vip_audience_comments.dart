@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_aurora_luxury.dart';
+import 'vip_audience_ui.dart';
 
 String? vipAudienceCommentText(String input, {int limit = 300}) {
   final value = input.trim();
@@ -33,13 +34,14 @@ class VipAudienceCommentsPage extends StatefulWidget {
   @override State<VipAudienceCommentsPage> createState() => _VipAudienceCommentsPageState();
 }
 class _VipAudienceCommentsPageState extends State<VipAudienceCommentsPage> {
+  late final _auth = FirebaseAuth.instance.userChanges();
   late final _eligible = _db.collection('vipAudienceDirectoryV1').limit(1)
       .snapshots(includeMetadataChanges: true);
   late final _post = _posts.doc(widget.postId).snapshots(includeMetadataChanges: true);
 
   @override Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('تعليقات الجمهور')),
-    body: StreamBuilder<User?>(stream: FirebaseAuth.instance.userChanges(), builder: (context, auth) {
+    body: StreamBuilder<User?>(stream: _auth, builder: (context, auth) {
       if (auth.data?.uid != widget.viewer || auth.data?.emailVerified != true) {
         return _notice('التعليقات مخصصة لحسابات الجمهور المؤكدة.');
       }
@@ -183,50 +185,39 @@ class _CommentsBodyState extends State<_CommentsBody> {
     } finally { if (mounted) setState(() => acting = false); }
   }
 
-  @override Widget build(BuildContext context) => Column(children: [
-    Card(margin: const EdgeInsets.fromLTRB(12, 8, 12, 6), child: Padding(
-      padding: const EdgeInsets.all(12), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('المنشور', style: TextStyle(color: VipAuroraLuxury.gold, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text(widget.postText, maxLines: 3, overflow: TextOverflow.ellipsis),
-        ]))),
-    Expanded(child: StreamBuilder<_Query>(stream: _stream, builder: (context, s) {
-      if (s.hasError) return _notice('تعذّر عرض التعليقات.');
-      if (!s.hasData || !_confirmed(s.data!.metadata) || !_sameViewer(widget.viewer)) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (s.data!.docs.isEmpty) return _notice('لا توجد تعليقات بعد.');
-      return ListView.builder(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        itemCount: s.data!.docs.length, itemBuilder: (context, i) {
-          final d = s.data!.docs[i], data = d.data();
-          final nameId = data['authorUid'], body = data['text'], time = data['createdAt'];
-          if (nameId is! String || body is! String || time is! Timestamp) {
-            return const SizedBox.shrink();
-          }
-          return _CommentTile(key: ValueKey('${d.id}:$nameId'),
-            viewer: widget.viewer, author: nameId, text: body, timestamp: time,
-            onReport: sending || acting ? null : () => _report(d.id),
-            onDelete: !vipAudienceCommentCanDelete(widget.viewer,nameId) || sending || acting
-              ? null : () => _delete(d.id,nameId));
-        });
-    })),
-    SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min,
-        children: [
-          if (status.isNotEmpty) Text(status, style: Theme.of(context).textTheme.bodySmall),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: TextField(controller: _text, maxLength: 300, maxLines: 2,
-              enabled: !sending && !acting, onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'اكتب تعليقك'))),
-            const SizedBox(width: 8),
-            FilledButton(onPressed: sending || acting || vipAudienceCommentText(_text.text) == null
-                ? null : _send, child: const Text('إرسال')),
-          ]),
-          if (sending || acting) const LinearProgressIndicator(),
-          const Text('آخر 50 تعليقًا • مهلة 10 ثوانٍ بين التعليقات', style: TextStyle(fontSize: 12)),
-        ]))),
-  ]);
+  Widget _composer(bool confirmed)=>Card(child:Padding(padding:const EdgeInsets.all(12),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const Text('المنشور',style:TextStyle(color:VipAuroraLuxury.gold,fontWeight:FontWeight.bold)),
+      const SizedBox(height:4),Text(widget.postText,maxLines:3,overflow:TextOverflow.ellipsis),
+      const Divider(height:24),
+      if(status.isNotEmpty)Text(status,style:Theme.of(context).textTheme.bodySmall),
+      TextField(controller:_text,maxLength:300,maxLines:2,
+        enabled:confirmed&&!sending&&!acting,onChanged:(_)=>setState((){}),
+        decoration:const InputDecoration(labelText:'اكتب تعليقك')),
+      FilledButton.icon(onPressed:!confirmed||sending||acting||vipAudienceCommentText(_text.text)==null?null:_send,
+        icon:const Icon(Icons.send),label:const Text('إرسال التعليق')),
+      if(sending||acting)const LinearProgressIndicator(),
+      const SizedBox(height:6),
+      const Text('آخر 50 تعليقًا • مهلة 10 ثوانٍ بين التعليقات',style:TextStyle(fontSize:12)),
+    ])));
+  @override Widget build(BuildContext context)=>StreamBuilder<_Query>(stream:_stream,builder:(context,s){
+    if(!_sameViewer(widget.viewer))return _notice('التعليقات غير متاحة لهذا الحساب.');
+    final confirmed=!s.hasError&&s.hasData&&_confirmed(s.data!.metadata);
+    final docs=confirmed?s.data!.docs:<QueryDocumentSnapshot<_Data>>[];
+    final Widget? footer=s.hasError?const Padding(padding:EdgeInsets.all(16),child:Text('تعذّر عرض التعليقات.')):
+      !confirmed?const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator())):
+      docs.isEmpty?const Padding(padding:EdgeInsets.all(16),child:Text('لا توجد تعليقات بعد.',textAlign:TextAlign.center)):null;
+    return VipAudienceLazyList<QueryDocumentSnapshot<_Data>>(
+      items:docs,idOf:(d)=>d.id,header:_composer(confirmed),footer:footer,
+      itemBuilder:(context,d){
+        final data=d.data(),nameId=data['authorUid'],body=data['text'],time=data['createdAt'];
+        if(nameId is! String||body is! String||time is! Timestamp)return const SizedBox.shrink();
+        return _CommentTile(key:ValueKey('${d.id}:$nameId'),viewer:widget.viewer,author:nameId,text:body,timestamp:time,
+          onReport:sending||acting?null:()=>_report(d.id),
+          onDelete:!vipAudienceCommentCanDelete(widget.viewer,nameId)||sending||acting?null:()=>_delete(d.id,nameId));
+      },
+    );
+  });
 }
 
 class _CommentTile extends StatefulWidget {
