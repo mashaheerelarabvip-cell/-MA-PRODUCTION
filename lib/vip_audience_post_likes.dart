@@ -10,6 +10,32 @@ String vipAudiencePostLikeCount(int? count) {
   return count >= vipAudiencePostLikeLimit ? '${vipAudiencePostLikeLimit}+' : '$count';
 }
 
+/// At most one active count request per mounted control. Repeated manual taps
+/// coalesce. An acknowledged write during a request queues one fresh count.
+class VipAudienceCountRefresh {
+  final Future<int?> Function() load;
+  final VoidCallback onChanged;
+  VipAudienceCountRefresh({required this.load,required this.onChanged});
+  bool _loading=false,_afterWrite=false,_disposed=false;
+  bool get loading=>_loading;
+  int? value;
+  void refresh({bool afterWrite=false}) {
+    if(_disposed)return;
+    if(_loading){if(afterWrite)_afterWrite=true;return;}
+    _loading=true;value=null;
+    onChanged();
+    _run();
+  }
+  Future<void> _run() async {
+    int? result;
+    try{result=await load();}catch(_){result=null;}
+    if(_disposed)return;
+    if(_afterWrite){_afterWrite=false;await _run();return;}
+    _loading=false;value=result;onChanged();
+  }
+  void dispose(){_disposed=true;value=null;}
+}
+
 /// A pair must be server-confirmed and agree before enabling a toggle.
 bool vipAudiencePostLikeCanToggle({
   required bool correctAccount,
@@ -77,9 +103,9 @@ class _PostLikesControlState extends State<_PostLikesControl> {
       .collection('given').doc(widget.postId);
   late final _incomingStream = _incoming.snapshots(includeMetadataChanges: true);
   late final _givenStream = _given.snapshots(includeMetadataChanges: true);
-  late Future<int?> _count;
-
-  @override void initState() { super.initState(); _count = _loadCount(); }
+  late final _counter=VipAudienceCountRefresh(load:_loadCount,onChanged:(){if(mounted)setState((){});});
+  @override void initState(){super.initState();_counter.refresh();}
+  @override void dispose(){_counter.dispose();super.dispose();}
   Future<int?> _loadCount() async {
     try {
       if (!_sameViewer(widget.viewer)) return null;
@@ -88,8 +114,8 @@ class _PostLikesControlState extends State<_PostLikesControl> {
       return snapshot.count;
     } catch (_) { return null; }
   }
-  void _refresh() {
-    if (mounted && _sameViewer(widget.viewer)) setState(() => _count = _loadCount());
+  void _refresh({bool afterWrite=false}) {
+    if(mounted&&_sameViewer(widget.viewer))_counter.refresh(afterWrite:afterWrite);
   }
 
   Future<void> _toggle(bool enabled) async {
@@ -114,7 +140,7 @@ class _PostLikesControlState extends State<_PostLikesControl> {
           t.delete(_given);
         }
       });
-      _refresh();
+      _refresh(afterWrite:true);
     } catch (_) {
       if (mounted) setState(() => error = 'تعذّر تأكيد الإعجاب. تحقّق من الاتصال والصلاحية.');
     } finally { if (mounted) setState(() => busy = false); }
@@ -149,11 +175,9 @@ class _PostLikesControlState extends State<_PostLikesControl> {
       Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           _button(),
-          FutureBuilder<int?>(future: _count, builder: (context, snapshot) =>
-            Text(snapshot.connectionState == ConnectionState.waiting
-              ? '…' : vipAudiencePostLikeCount(snapshot.data),
-              style: const TextStyle(fontWeight: FontWeight.bold, color: VipAuroraLuxury.gold))),
-          IconButton(onPressed: busy ? null : _refresh,
+          Text(_counter.loading?'…':vipAudiencePostLikeCount(_counter.value),
+            style:const TextStyle(fontWeight:FontWeight.bold,color:VipAuroraLuxury.gold)),
+          IconButton(onPressed:busy||_counter.loading?null:()=>_refresh(),
             tooltip: 'تحديث عدد الإعجابات', icon: const Icon(Icons.refresh, size: 18)),
           if (busy) const SizedBox(width: 18, height: 18,
             child: CircularProgressIndicator(strokeWidth: 2)),

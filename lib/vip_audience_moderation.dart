@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_aurora_luxury.dart';
+import 'vip_audience_ui.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -89,10 +90,11 @@ class _ReportQueueState extends State<_ReportQueue> {
     if (!s.hasData || !_server(s.data!.metadata)) return const Center(child:CircularProgressIndicator());
     final docs=s.data!.docs;
     if (docs.isEmpty) return _notice('لا توجد بلاغات مفتوحة.');
-    return ListView(padding:const EdgeInsets.all(12),children:[
-      const Padding(padding:EdgeInsets.all(8),child:Text('الأقدم أولاً • تُعرض حتى 50 حالة، وتظهر التالية عند معالجة البلاغات.')),
-      for(final report in docs) _ReportCard(key:ValueKey(report.id),report:report,kind:widget.kind,uid:widget.uid),
-    ]);
+    return VipAudienceLazyList<QueryDocumentSnapshot<_Data>>(
+      items:docs,idOf:(d)=>d.id,
+      header:const Padding(padding:EdgeInsets.all(8),child:Text('الأقدم أولاً • افتح معاينة البلاغ قبل اتخاذ قرار الحذف. تُعرض حتى 50 حالة.')),
+      itemBuilder:(c,report)=>_ReportCard(key:ValueKey(report.id),report:report,kind:widget.kind,uid:widget.uid),
+    );
   });
 }
 class _ReportCard extends StatefulWidget {
@@ -143,7 +145,8 @@ class _ReportCardState extends State<_ReportCard> {
       const SizedBox(height:8),Text('السبب: ${reason is String ? reason : "غير متاح"}'),
       Text(_date(data?['createdAt']),style:Theme.of(context).textTheme.bodySmall),
       const Divider(),
-      _ContentPreview(key:ValueKey('${item.kind}:${item.postId}:${item.commentId}'),target:item,busy:busy,onRemove:(content)=>decide(item,true,reviewedContent:content)),
+      VipDeferredModerationPreview(key:ValueKey('${item.kind}:${item.postId}:${item.commentId}'),busy:busy,
+        previewBuilder:(_)=>_ContentPreview(target:item,busy:busy,onRemove:(content)=>decide(item,true,reviewedContent:content))),
       if(status!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(status!)),
       if(busy)const LinearProgressIndicator(),
       OutlinedButton(onPressed:busy?null:()=>decide(item,false),child:const Text('إغلاق البلاغ دون حذف')),

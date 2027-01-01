@@ -10,6 +10,7 @@ import 'vip_audience_follow_feed.dart';
 import 'vip_audience_post_likes.dart';
 import 'vip_audience_comments.dart';
 import 'vip_audience_moderation.dart';
+import 'vip_audience_ui.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -171,17 +172,22 @@ class _AudienceDirectoryState extends State<_AudienceDirectory> {
     }catch(_){if(mounted)setState((){docs.clear();more=false;error='تعذر عرض أعضاء الجمهور.';});}finally{if(mounted)setState(()=>loading=false);}
   }
   void _clearSearch(){_search.clear();setState(()=>search='');}
-  @override Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(12),children:[
-    Row(children:[const Expanded(child:Text('أعضاء الجمهور',style:TextStyle(color:_gold,fontWeight:FontWeight.bold))),IconButton(onPressed:loading?null:()=>load(reset:true),icon:const Icon(Icons.refresh),tooltip:'تحديث الأعضاء')]),
-    TextField(controller:_search,maxLength:80,onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(
-      labelText:'بحث باسم العرض',prefixIcon:const Icon(Icons.search),counterText:'',
-      suffixIcon:search.isEmpty?null:IconButton(onPressed:_clearSearch,tooltip:'مسح البحث',icon:const Icon(Icons.clear)))),
-    const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('البحث ضمن الأعضاء المحمّلين فقط؛ اعرض المزيد لتوسيع البحث.',style:TextStyle(fontSize:12))),
-    if(docs.isEmpty&&!loading&&error.isEmpty)const Text('لا يوجد أعضاء بعد.'),
-    for(final d in docs) _AudienceDirectoryRow(key:ValueKey(d.id),uid:d.id,viewer:viewer,search:search),
-    if(loading)const LinearProgressIndicator(),if(error.isNotEmpty)Text(error),
-    if(more&&!loading&&docs.isNotEmpty)OutlinedButton(onPressed:()=>load(),child:Text(search.trim().isEmpty?'عرض المزيد':'تحميل أعضاء إضافيين للبحث')),
-  ]);
+  @override Widget build(BuildContext context)=>VipAudienceLazyList<QueryDocumentSnapshot<_Data>>(
+    items:docs,idOf:(d)=>d.id,
+    header:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[const Expanded(child:Text('أعضاء الجمهور',style:TextStyle(color:_gold,fontWeight:FontWeight.bold))),IconButton(onPressed:loading?null:()=>load(reset:true),icon:const Icon(Icons.refresh),tooltip:'تحديث الأعضاء')]),
+      TextField(controller:_search,maxLength:80,onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(
+        labelText:'بحث باسم العرض',prefixIcon:const Icon(Icons.search),counterText:'',
+        suffixIcon:search.isEmpty?null:IconButton(onPressed:_clearSearch,tooltip:'مسح البحث',icon:const Icon(Icons.clear)))),
+      const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('البحث ضمن الأعضاء المحمّلين فقط؛ اعرض المزيد لتوسيع البحث.',style:TextStyle(fontSize:12))),
+    ]),
+    itemBuilder:(c,d)=>_AudienceDirectoryRow(key:ValueKey(d.id),uid:d.id,viewer:viewer,search:search),
+    footer:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(docs.isEmpty&&!loading&&error.isEmpty)const Text('لا يوجد أعضاء بعد.'),
+      if(loading)const LinearProgressIndicator(),if(error.isNotEmpty)Text(error),
+      if(more&&!loading&&docs.isNotEmpty)OutlinedButton(onPressed:()=>load(),child:Text(search.trim().isEmpty?'عرض المزيد':'تحميل أعضاء إضافيين للبحث')),
+    ]),
+  );
 }
 
 /// Resolve each UID-only directory entry using the existing protected profile
@@ -203,36 +209,62 @@ class _AudienceDirectoryRowState extends State<_AudienceDirectoryRow> {
       title:Text(name,maxLines:1,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:()=>_openMember(context,widget.uid));
   });
 }
-class _AudienceName extends StatelessWidget {
+class _AudienceName extends StatefulWidget {
   final String uid;
   final bool open,hideUnavailable;
   const _AudienceName({super.key,required this.uid,this.open=true,this.hideUnavailable=false});
-  @override Widget build(BuildContext context)=>StreamBuilder<_Doc>(stream:_members.doc(uid).snapshots(includeMetadataChanges:true),builder:(c,s){
-    if(s.hasError||!s.hasData||!_confirmed(s.data!.metadata)||s.data!.data()?['active']!=true)return hideUnavailable?const SizedBox.shrink():const ListTile(leading:CircleAvatar(child:Icon(Icons.person_off_outlined)),title:Text('عضو غير متاح'));
-    return ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:const CircleAvatar(child:Icon(Icons.person_outline)),title:Text(_name(s.data!.data()),maxLines:1,overflow:TextOverflow.ellipsis),onTap:open?()=>_openMember(context,uid):null,trailing:open?const Icon(Icons.chevron_right):null);
+  @override State<_AudienceName> createState()=>_AudienceNameState();
+}
+class _AudienceNameState extends State<_AudienceName> {
+  late final _profile=_members.doc(widget.uid).snapshots(includeMetadataChanges:true);
+  @override Widget build(BuildContext context)=>StreamBuilder<_Doc>(stream:_profile,builder:(c,s){
+    if(s.hasError||!s.hasData||!_confirmed(s.data!.metadata)||s.data!.data()?['active']!=true)return widget.hideUnavailable?const SizedBox.shrink():const ListTile(leading:CircleAvatar(child:Icon(Icons.person_off_outlined)),title:Text('عضو غير متاح'));
+    return ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:const CircleAvatar(child:Icon(Icons.person_outline)),title:Text(_name(s.data!.data()),maxLines:1,overflow:TextOverflow.ellipsis),onTap:widget.open?()=>_openMember(context,widget.uid):null,trailing:widget.open?const Icon(Icons.chevron_right):null);
   });
 }
-class _AudienceMemberPage extends StatelessWidget {
+class _AudienceMemberPage extends StatefulWidget {
   final String uid;
   const _AudienceMemberPage({required this.uid});
+  @override State<_AudienceMemberPage> createState()=>_AudienceMemberPageState();
+}
+class _AudienceMemberPageState extends State<_AudienceMemberPage> {
+  late final String? viewer=FirebaseAuth.instance.currentUser?.uid;
+  late final _auth=FirebaseAuth.instance.userChanges();
+  late final _eligible=_directory.limit(1).snapshots(includeMetadataChanges:true);
+  late final _profile=_members.doc(widget.uid).snapshots(includeMetadataChanges:true);
   Future<void> leave(BuildContext context) async {
     if(!await _confirm(context,'مغادرة مجتمع الجمهور؟','لن يظهر ملف الجمهور كعضو نشط ولن تتمكن من المشاركة. الحساب الأساسي وعضوية VIP لا يتغيران. المشاركات السابقة تبقى إلى أن تُزال.'))return;
-    if(!context.mounted||FirebaseAuth.instance.currentUser?.uid!=uid)return;
-    try {await _db.runTransaction<void>((t)async{final p=_members.doc(uid);await t.get(p);t.update(p,{'active':false,'updatedAt':FieldValue.serverTimestamp()});t.delete(_directory.doc(uid));});if(context.mounted)Navigator.pop(context);}catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تأكيد المغادرة.')));}
+    if(!context.mounted||FirebaseAuth.instance.currentUser?.uid!=widget.uid||viewer!=widget.uid)return;
+    try {await _db.runTransaction<void>((t)async{final p=_members.doc(widget.uid);await t.get(p);t.update(p,{'active':false,'updatedAt':FieldValue.serverTimestamp()});t.delete(_directory.doc(widget.uid));});if(context.mounted)Navigator.pop(context);}catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر تأكيد المغادرة.')));}
   }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('ملف عضو الجمهور')),body:StreamBuilder<QuerySnapshot<_Data>>(stream:_directory.limit(1).snapshots(includeMetadataChanges:true),builder:(c,q){
-    if(q.hasError)return _notice('ملفات الجمهور مخصصة للأعضاء العاديين.');if(!q.hasData||!_confirmed(q.data!.metadata))return const Center(child:CircularProgressIndicator());
-    return StreamBuilder<_Doc>(stream:_members.doc(uid).snapshots(includeMetadataChanges:true),builder:(c,s){
-    if(s.hasError)return _notice('عضو غير متاح.');if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());if(s.data!.data()?['active']!=true)return _notice('عضو غير متاح.');
-    final name=_name(s.data!.data());final mine=FirebaseAuth.instance.currentUser?.uid==uid;
-    return ListView(padding:const EdgeInsets.all(20),children:[Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(children:[const CircleAvatar(radius:42,child:Icon(Icons.person_outline,size:42)),const SizedBox(height:12),Text(name,style:const TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.bold)),const Text('عضو جمهور مجاني')]))),
-      VipMemberSocialPanel(owner:uid,name:name,audience:true,onOpenMember:_openMember),
-      if(mine)...[
-        OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipAudienceMyPostsPage(viewer:uid))),icon:const Icon(Icons.article_outlined),label:const Text('مشاركاتي')),
-        OutlinedButton.icon(onPressed:()=>showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>_AudienceEditNameDialog(uid:uid,initialName:name)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل اسم العرض')),
-        TextButton(onPressed:()=>leave(context),child:const Text('مغادرة مجتمع الجمهور')),
-      ]]);
-  });}));
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('ملف عضو الجمهور')),body:StreamBuilder<User?>(stream:_auth,builder:(c,a){
+    if(a.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+    if(a.hasError||viewer==null||a.data?.uid!=viewer||a.data?.emailVerified!=true||FirebaseAuth.instance.currentUser?.uid!=viewer)
+      return _notice('ملفات الجمهور غير متاحة لهذا الحساب.');
+    return StreamBuilder<QuerySnapshot<_Data>>(stream:_eligible,builder:(c,q){
+      if(q.hasError)return _notice('ملفات الجمهور مخصصة للأعضاء العاديين.');
+      if(!q.hasData||!_confirmed(q.data!.metadata))return const Center(child:CircularProgressIndicator());
+      return StreamBuilder<_Doc>(stream:_profile,builder:(c,s){
+        if(s.hasError)return _notice('عضو غير متاح.');
+        if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());
+        if(s.data!.data()?['active']!=true)return _notice('عضو غير متاح.');
+        final name=_name(s.data!.data());final mine=viewer==widget.uid;
+        return Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:720),child:ListView(padding:const EdgeInsets.all(20),children:[
+          Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(children:[
+            const CircleAvatar(radius:42,child:Icon(Icons.person_outline,size:42)),const SizedBox(height:12),
+            Text(name,style:const TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.bold),textAlign:TextAlign.center),
+            const Text('عضو جمهور مجاني'),
+          ]))),
+          VipMemberSocialPanel(owner:widget.uid,name:name,audience:true,onOpenMember:_openMember),
+          if(mine)...[
+            OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipAudienceMyPostsPage(viewer:widget.uid))),icon:const Icon(Icons.article_outlined),label:const Text('مشاركاتي')),
+            OutlinedButton.icon(onPressed:()=>showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>_AudienceEditNameDialog(uid:widget.uid,initialName:name)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل اسم العرض')),
+            TextButton(onPressed:()=>leave(context),child:const Text('مغادرة مجتمع الجمهور')),
+          ],
+        ])));
+      });
+    });
+  }));
 }
 /// Own display-name edit only. Preserve the original membership, creation
 /// timestamp and active state, and update the UID-only directory atomically.
@@ -301,15 +333,15 @@ class _AudienceFeedState extends State<_AudienceFeed> {
       await _db.runTransaction<void>((t)async{await t.get(state);t.set(p,{'authorUid':widget.viewer,'text':v,'createdAt':FieldValue.serverTimestamp()});t.set(state,{'lastPostId':p.id,'lastAt':FieldValue.serverTimestamp()});});if(mounted)text.clear();
     }catch(_){if(mounted)setState(()=>status='تعذر تأكيد النشر. انتظر 15 ثانية بين المشاركات وتحقق من صلاحيتك.');}finally{if(mounted)setState(()=>busy=false);}
   }
-  Future<void> remove(_Doc p)async{if(!await _confirm(context,'حذف المشاركة؟','ستُزال من مجتمع الجمهور.'))return;try{await p.reference.delete();}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر الحذف.')));}}
+  Future<void> remove(_Doc p)async{if(!await _confirm(context,'حذف المشاركة؟','ستُزال من مجتمع الجمهور.'))return;if(!mounted||FirebaseAuth.instance.currentUser?.uid!=widget.viewer)return;try{await p.reference.delete();}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر الحذف.')));}}
   Future<void> report(_Doc p)async{
     String reason='';final result=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:const Text('إبلاغ الإدارة'),content:TextField(maxLength:200,onChanged:(v)=>reason=v,decoration:const InputDecoration(labelText:'سبب البلاغ')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,reason.trim()),child:const Text('إرسال البلاغ'))]));
-    if(result==null||result.isEmpty||result.length>200||!mounted)return;try{await _reports.doc('${p.id}_${widget.viewer}').set({'postId':p.id,'reporterUid':widget.viewer,'reason':result,'createdAt':FieldValue.serverTimestamp()});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم إرسال البلاغ.')));}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر إرسال البلاغ أو سبق تقديمه.')));}
+    if(result==null||result.isEmpty||result.length>200||!mounted||FirebaseAuth.instance.currentUser?.uid!=widget.viewer)return;try{await _reports.doc('${p.id}_${widget.viewer}').set({'postId':p.id,'reporterUid':widget.viewer,'reason':result,'createdAt':FieldValue.serverTimestamp()});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم إرسال البلاغ.')));}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر إرسال البلاغ أو سبق تقديمه.')));}
   }
   Widget _postCard(_Doc p,String author,String body,{String? confirmedName})=>Card(
     key:ValueKey('post:${p.id}'),
     child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      if(confirmedName==null)_AudienceName(uid:author)else
+      if(confirmedName==null)_AudienceName(key:ValueKey(author),uid:author)else
         ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:const CircleAvatar(child:Icon(Icons.person_outline)),
           title:Text(confirmedName,maxLines:1,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:()=>_openMember(context,author)),
       Text(body),
@@ -331,8 +363,9 @@ class _AudienceFeedState extends State<_AudienceFeed> {
       viewer:widget.viewer,author:author,
       builder:(context,name)=>_postCard(p,author,body,confirmedName:name));
   }
-  @override Widget build(BuildContext context)=>Column(children:[Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      TextField(controller:text,maxLength:500,maxLines:2,enabled:!busy,decoration:const InputDecoration(hintText:'شارك الجمهور فكرة أو رسالة…',labelText:'مشاركة عامة')),FilledButton.icon(onPressed:busy?null:send,icon:const Icon(Icons.send),label:const Text('نشر')),
+  Widget _composer(bool confirmed)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(
+    crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      TextField(controller:text,maxLength:500,maxLines:2,enabled:!busy&&confirmed,decoration:const InputDecoration(hintText:'شارك الجمهور فكرة أو رسالة…',labelText:'مشاركة عامة')),FilledButton.icon(onPressed:busy||!confirmed?null:send,icon:const Icon(Icons.send),label:const Text('نشر')),
       if(busy)const LinearProgressIndicator(),if(status.isNotEmpty)Text(status),
       const SizedBox(height:8),
       Wrap(spacing:8,children:[
@@ -340,19 +373,19 @@ class _AudienceFeedState extends State<_AudienceFeed> {
         ChoiceChip(label:const Text('أتابعهم'),selected:followingOnly,onSelected:(_)=>setState(()=>followingOnly=true)),
       ]),
       if(followingOnly)const Padding(padding:EdgeInsets.only(top:4),child:Text('فلتر ضمن آخر 50 مشاركة عامة. تظهر مشاركات أعضاء الجمهور الذين تتابعهم فقط، ما داموا مؤهلين.',style:TextStyle(fontSize:12))),
-    ])),Expanded(child:StreamBuilder<QuerySnapshot<_Data>>(stream:posts,builder:(c,s){
-      if(s.hasError)return _notice('تعذر عرض المشاركات.');
-      if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());
-      if(s.data!.docs.isEmpty)return _notice('لا توجد مشاركات بعد. كن أول من يشارك!');
-      return ListView.builder(
-        key:ValueKey('audience-feed:${widget.viewer}:$followingOnly'),
-        padding:const EdgeInsets.fromLTRB(12,0,12,12),
-        itemCount:s.data!.docs.length+(followingOnly?1:0),
-        itemBuilder:(context,index){
-          if(followingOnly&&index==s.data!.docs.length)return const Padding(
-            padding:EdgeInsets.all(12),child:Text('إذا لم تظهر مشاركات، تابع أعضاء آخرين من دليل الجمهور أو ارجع إلى الجميع.',textAlign:TextAlign.center));
-          final post=s.data!.docs[index];
-          return KeyedSubtree(key:ValueKey(post.id),child:_feedItem(post));
-        });
-    }))]);
+    ])));
+  @override Widget build(BuildContext context)=>StreamBuilder<QuerySnapshot<_Data>>(stream:posts,builder:(c,s){
+    final current=FirebaseAuth.instance.currentUser;
+    if(current?.uid!=widget.viewer||current?.emailVerified!=true)return _notice('مجتمع الجمهور غير متاح لهذا الحساب.');
+    final confirmed=!s.hasError&&s.hasData&&_confirmed(s.data!.metadata);
+    final data=confirmed?s.data!.docs:<QueryDocumentSnapshot<_Data>>[];
+    final Widget? footer=s.hasError?const Padding(padding:EdgeInsets.all(16),child:Text('تعذر عرض المشاركات.')):
+      !confirmed?const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator())):
+      data.isEmpty?const Padding(padding:EdgeInsets.all(16),child:Text('لا توجد مشاركات بعد. كن أول من يشارك!',textAlign:TextAlign.center)):
+      followingOnly?const Padding(padding:EdgeInsets.all(12),child:Text('إذا لم تظهر مشاركات، تابع أعضاء آخرين من دليل الجمهور أو ارجع إلى الجميع.',textAlign:TextAlign.center)):null;
+    return VipAudienceLazyList<QueryDocumentSnapshot<_Data>>(
+      items:data,idOf:(d)=>d.id,header:_composer(confirmed),footer:footer,
+      itemBuilder:(c,d)=>KeyedSubtree(key:ValueKey('view:$followingOnly:${d.id}'),child:_feedItem(d)),
+    );
+  });
 }
