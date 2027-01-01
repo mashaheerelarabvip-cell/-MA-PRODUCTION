@@ -9,6 +9,7 @@ import 'vip_audience_my_posts.dart';
 import 'vip_audience_follow_feed.dart';
 import 'vip_audience_post_likes.dart';
 import 'vip_audience_comments.dart';
+import 'vip_audience_moderation.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -95,7 +96,7 @@ class _OfficialAudienceNotice extends StatelessWidget {
   @override Widget build(BuildContext context)=>Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Icon(Icons.verified_user_outlined,size:56,color:_gold),const SizedBox(height:12),const Text('مسار الأعضاء الرسميين',style:TextStyle(color:_gold,fontSize:22,fontWeight:FontWeight.bold),textAlign:TextAlign.center),
     const SizedBox(height:8),const Text('عضويتك الرسمية محفوظة في قسمها المستقل. مجتمع الجمهور المجاني مخصص للحسابات العادية فقط.',textAlign:TextAlign.center),
-    if(moderator) ...[const SizedBox(height:12),FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const _AudienceReports())),icon:const Icon(Icons.admin_panel_settings_outlined),label:const Text('مراجعة بلاغات الجمهور'))],
+    if(moderator) ...[const SizedBox(height:12),FilledButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const VipAudienceModerationPage())),icon:const Icon(Icons.admin_panel_settings_outlined),label:const Text('مراجعة بلاغات الجمهور'))],
     StreamBuilder<_Doc>(stream:_members.doc(uid).snapshots(includeMetadataChanges:true),builder:(c,s){if(s.hasError||!s.hasData||!_confirmed(s.data!.metadata)||s.data!.data()?['active']!=true)return const SizedBox.shrink();return TextButton(onPressed:()=>clearOldProfile(context),child:const Text('إغلاق ملف الجمهور السابق'));}),
     OutlinedButton(onPressed:()=>Navigator.pop(context),child:const Text('العودة')),
   ]))));
@@ -354,17 +355,4 @@ class _AudienceFeedState extends State<_AudienceFeed> {
           return KeyedSubtree(key:ValueKey(post.id),child:_feedItem(post));
         });
     }))]);
-}
-class _AudienceReports extends StatelessWidget {
-  const _AudienceReports();
-  Future<void> moderate(BuildContext context,_Doc report,{required bool remove})async{
-    if(!await _confirm(context,remove?'حذف المشاركة؟':'إغلاق البلاغ؟',remove?'سيتم حذف المشاركة وإغلاق البلاغ.':'سيتم إغلاق البلاغ دون حذف المشاركة.'))return;
-    try{await _db.runTransaction<void>((t)async{final r=await t.get(report.reference);if(!r.exists)return;if(remove){final p=_posts.doc(r.data()!['postId'] as String);final x=await t.get(p);if(x.exists)t.delete(p);}t.delete(report.reference);});}catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذرت المراجعة.')));}
-  }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('بلاغات الجمهور')),body:StreamBuilder<QuerySnapshot<_Data>>(stream:_reports.orderBy('createdAt',descending:true).limit(50).snapshots(includeMetadataChanges:true),builder:(c,s){
-    if(s.hasError)return _notice('لا تملك صلاحية المراجعة.');if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());if(s.data!.docs.isEmpty)return _notice('لا توجد بلاغات.');
-    return ListView(padding:const EdgeInsets.all(12),children:[for(final r in s.data!.docs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Text('سبب البلاغ: ${r.data()['reason']}'),StreamBuilder<_Doc>(stream:_posts.doc(r.data()['postId'] as String).snapshots(includeMetadataChanges:true),builder:(c,p)=>Text(p.hasData&&_confirmed(p.data!.metadata)?(p.data!.data()?['text'] as String? ?? 'المشاركة غير موجودة'):'جارٍ التحقق من المشاركة…')),
-      Wrap(spacing:8,children:[OutlinedButton(onPressed:()=>moderate(context,r,remove:false),child:const Text('إغلاق البلاغ')),FilledButton(onPressed:()=>moderate(context,r,remove:true),child:const Text('حذف المشاركة'))])])))]);
-  }));
 }

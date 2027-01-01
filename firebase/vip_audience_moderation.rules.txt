@@ -1,0 +1,37 @@
+// Update 43. Insert after the validated audience comments fragment.
+// Reviewer-only, append-only receipts for resolving reported audience content.
+// No change to admission, professional membership, sanctions or existing deletes.
+function amReport(kind,id) {
+  return /databases/$(database)/documents/$(kind == 'post' ? 'vipAudienceReportsV1' : 'vipAudienceCommentReportsV1')/$(id);
+}
+function amReceiptShape(d) {
+  return d.keys().hasAll(['kind','reportId','postId','commentId','action','reviewerUid','createdAt'])
+    && d.keys().hasOnly(['kind','reportId','postId','commentId','action','reviewerUid','createdAt'])
+    && d.kind in ['post','comment'] && d.reportId is string && d.reportId.size() > 0
+    && d.reportId.size() <= 200 && acId(d.postId)
+    && ((d.kind == 'post' && d.commentId == '') || (d.kind == 'comment' && acId(d.commentId)))
+    && d.action in ['dismissed','removed'] && d.reviewerUid == request.auth.uid
+    && d.createdAt == request.time;
+}
+function amReportMatches(d) {
+  let report = get(amReport(d.kind,d.reportId)).data;
+  return report.postId == d.postId && report.reporterUid is string
+    && ((d.kind == 'post' && d.reportId == d.postId + '_' + report.reporterUid)
+      || (d.kind == 'comment' && report.commentId == d.commentId
+        && d.reportId == d.postId + '_' + d.commentId + '_' + report.reporterUid))
+    && !existsAfter(amReport(d.kind,d.reportId));
+}
+function amOutcome(d,path) {
+  return d.action == 'removed' ? (exists(path) && !existsAfter(path))
+    : (exists(path) ? (existsAfter(path) && get(path).data == getAfter(path).data) : !existsAfter(path));
+}
+match /vipAudienceModerationLogV1/{id} {
+  allow get: if vaReviewer();
+  allow list: if vaReviewer() && request.query.limit != null && request.query.limit <= 50;
+  allow create: if vaReviewer() && acId(id) && amReceiptShape(request.resource.data)
+    && amReportMatches(request.resource.data)
+    && (request.resource.data.kind == 'post'
+      ? amOutcome(request.resource.data,auPost(request.resource.data.postId))
+      : amOutcome(request.resource.data,acComment(request.resource.data.postId,request.resource.data.commentId)));
+  allow update, delete: if false;
+}
