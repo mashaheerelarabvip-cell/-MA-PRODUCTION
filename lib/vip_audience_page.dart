@@ -6,6 +6,7 @@ import 'vip_member_social.dart';
 import 'vip_audience_activity.dart';
 import 'vip_audience_directory_tools.dart';
 import 'vip_audience_my_posts.dart';
+import 'vip_audience_follow_feed.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -287,6 +288,7 @@ class _AudienceFeed extends StatefulWidget {
 }
 class _AudienceFeedState extends State<_AudienceFeed> {
   final text=TextEditingController();bool busy=false;String status='';
+  bool followingOnly=false;
   late final posts=_posts.orderBy('createdAt',descending:true).limit(50).snapshots(includeMetadataChanges:true);
   @override void dispose(){text.dispose();super.dispose();}
   Future<void> send() async {
@@ -301,15 +303,52 @@ class _AudienceFeedState extends State<_AudienceFeed> {
     String reason='';final result=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:const Text('إبلاغ الإدارة'),content:TextField(maxLength:200,onChanged:(v)=>reason=v,decoration:const InputDecoration(labelText:'سبب البلاغ')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,reason.trim()),child:const Text('إرسال البلاغ'))]));
     if(result==null||result.isEmpty||result.length>200||!mounted)return;try{await _reports.doc('${p.id}_${widget.viewer}').set({'postId':p.id,'reporterUid':widget.viewer,'reason':result,'createdAt':FieldValue.serverTimestamp()});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم إرسال البلاغ.')));}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر إرسال البلاغ أو سبق تقديمه.')));}
   }
+  Widget _postCard(_Doc p,String author,String body,{String? confirmedName})=>Card(
+    key:ValueKey('post:${p.id}'),
+    child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(confirmedName==null)_AudienceName(uid:author)else
+        ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:const CircleAvatar(child:Icon(Icons.person_outline)),
+          title:Text(confirmedName,maxLines:1,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:()=>_openMember(context,author)),
+      Text(body),
+      Row(mainAxisAlignment:MainAxisAlignment.end,children:[
+        TextButton.icon(onPressed:()=>report(p),icon:const Icon(Icons.flag_outlined),label:const Text('بلاغ')),
+        if(author==widget.viewer)TextButton.icon(onPressed:()=>remove(p),icon:const Icon(Icons.delete_outline),label:const Text('حذف')),
+      ]),
+    ])));
+  Widget _feedItem(_Doc p){
+    final data=p.data();
+    final author=data?['authorUid'],body=data?['text'];
+    if(author is! String||author.isEmpty||body is! String)return const SizedBox.shrink();
+    if(!followingOnly)return _postCard(p,author,body);
+    if(author==widget.viewer)return const SizedBox.shrink();
+    return VipAudienceFollowedPostGate(
+      key:ValueKey('following:${widget.viewer}:$author:${p.id}'),
+      viewer:widget.viewer,author:author,
+      builder:(context,name)=>_postCard(p,author,body,confirmedName:name));
+  }
   @override Widget build(BuildContext context)=>Column(children:[Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       TextField(controller:text,maxLength:500,maxLines:2,enabled:!busy,decoration:const InputDecoration(hintText:'شارك الجمهور فكرة أو رسالة…',labelText:'مشاركة عامة')),FilledButton.icon(onPressed:busy?null:send,icon:const Icon(Icons.send),label:const Text('نشر')),
       if(busy)const LinearProgressIndicator(),if(status.isNotEmpty)Text(status),
+      const SizedBox(height:8),
+      Wrap(spacing:8,children:[
+        ChoiceChip(label:const Text('الجميع'),selected:!followingOnly,onSelected:(_)=>setState(()=>followingOnly=false)),
+        ChoiceChip(label:const Text('أتابعهم'),selected:followingOnly,onSelected:(_)=>setState(()=>followingOnly=true)),
+      ]),
+      if(followingOnly)const Padding(padding:EdgeInsets.only(top:4),child:Text('فلتر ضمن آخر 50 مشاركة عامة. تظهر مشاركات أعضاء الجمهور الذين تتابعهم فقط، ما داموا مؤهلين.',style:TextStyle(fontSize:12))),
     ])),Expanded(child:StreamBuilder<QuerySnapshot<_Data>>(stream:posts,builder:(c,s){
-      if(s.hasError)return _notice('تعذر عرض المشاركات.');if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());
+      if(s.hasError)return _notice('تعذر عرض المشاركات.');
+      if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());
       if(s.data!.docs.isEmpty)return _notice('لا توجد مشاركات بعد. كن أول من يشارك!');
-      return ListView(padding:const EdgeInsets.fromLTRB(12,0,12,12),children:[for(final p in s.data!.docs) Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        _AudienceName(uid:p.data()['authorUid'] as String),Text(p.data()['text'] as String),Row(mainAxisAlignment:MainAxisAlignment.end,children:[TextButton.icon(onPressed:()=>report(p),icon:const Icon(Icons.flag_outlined),label:const Text('بلاغ')),
-          if(p.data()['authorUid']==widget.viewer)TextButton.icon(onPressed:()=>remove(p),icon:const Icon(Icons.delete_outline),label:const Text('حذف'))])])))]);
+      return ListView.builder(
+        key:ValueKey('audience-feed:${widget.viewer}:$followingOnly'),
+        padding:const EdgeInsets.fromLTRB(12,0,12,12),
+        itemCount:s.data!.docs.length+(followingOnly?1:0),
+        itemBuilder:(context,index){
+          if(followingOnly&&index==s.data!.docs.length)return const Padding(
+            padding:EdgeInsets.all(12),child:Text('إذا لم تظهر مشاركات، تابع أعضاء آخرين من دليل الجمهور أو ارجع إلى الجميع.',textAlign:TextAlign.center));
+          final post=s.data!.docs[index];
+          return KeyedSubtree(key:ValueKey(post.id),child:_feedItem(post));
+        });
     }))]);
 }
 class _AudienceReports extends StatelessWidget {
