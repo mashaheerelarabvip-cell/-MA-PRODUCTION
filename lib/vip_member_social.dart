@@ -112,9 +112,20 @@ class _SocialPanelState extends State<_SocialPanel> {
         } else {
           final target = _edge(widget.owner, 'likes', widget.viewer, widget.audience);
           final a = await t.get(target);
-          if (a.exists == enable) return;
-          if (enable) { t.set(target, {'createdAt': FieldValue.serverTimestamp()}); }
-          else { t.delete(target); }
+          if (widget.audience) {
+            final given = _edge(widget.viewer, 'givenLikes', widget.owner, true);
+            final b = await t.get(given);
+            if (a.exists != b.exists) throw StateError('inconsistent audience like');
+            if (a.exists == enable) return;
+            if (enable) {
+              t.set(target, {'createdAt': FieldValue.serverTimestamp()});
+              t.set(given, {'createdAt': FieldValue.serverTimestamp()});
+            } else { t.delete(target); t.delete(given); }
+          } else {
+            if (a.exists == enable) return;
+            if (enable) { t.set(target, {'createdAt': FieldValue.serverTimestamp()}); }
+            else { t.delete(target); }
+          }
         }
       });
       refresh();
@@ -151,7 +162,7 @@ class _SocialPanelState extends State<_SocialPanel> {
       if (!mine) ...[const SizedBox(height: 6), Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [_action(true), _action(false)])],
       if (busy) const LinearProgressIndicator(),
       if (status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(status, textAlign: TextAlign.center)),
-      Padding(padding: const EdgeInsets.only(top: 8), child: Text(widget.audience ? 'مرئي لمجتمع الجمهور المؤكد فقط • مستقل عن عضوية VIP والريلز' : 'مرئي للأعضاء المقبولين فقط • روابط الملف المهني مستقلة عن متابعات الريلز', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))),
+      Padding(padding: const EdgeInsets.only(top: 8), child: Text(widget.audience ? 'مخصص للأعضاء العاديين فقط • منفصل عن الأعضاء الرسميين والريلز' : 'مرئي للأعضاء المقبولين فقط • روابط الملف المهني مستقلة عن متابعات الريلز', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))),
     ],
   )));
 }
@@ -204,6 +215,7 @@ class _ConnectionListState extends State<_ConnectionList> {
         t.delete(current);
         if (widget.kind == 'following') t.delete(_edge(other, 'followers', widget.owner, widget.audience));
         if (widget.kind == 'followers') t.delete(_edge(other, 'following', widget.owner, widget.audience));
+        if (widget.audience && widget.kind == 'likes') t.delete(_edge(other, 'givenLikes', widget.owner, true));
       });
       if (mounted) await _fetch(reset: true);
     } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر تأكيد الإزالة.'))); }
@@ -228,7 +240,7 @@ class _SocialMemberRow extends StatelessWidget {
   @override Widget build(BuildContext context) {
     if (audience) return StreamBuilder<_Doc>(
       stream: _db.collection('vipAudienceMembersV1').doc(uid).snapshots(includeMetadataChanges: true), builder: (context, s) {
-        if (s.hasError || !s.hasData || !_confirmed(s.data!.metadata) || s.data!.data()?['active'] != true) return _unavailable();
+        if (s.hasError || !s.hasData || !_confirmed(s.data!.metadata) || s.data!.data()?['active'] != true) return onRemove == null ? const SizedBox.shrink() : _unavailable();
         final raw = s.data!.data()?['displayName'];
         return ListTile(leading: const CircleAvatar(child: Icon(Icons.person_outline)), title: Text(raw is String ? raw : 'عضو الجمهور'),
           onTap: () => onOpen(context, uid), trailing: onRemove == null ? const Icon(Icons.chevron_right) : IconButton(tooltip: 'إزالة', icon: const Icon(Icons.close), onPressed: onRemove));
