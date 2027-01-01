@@ -5,6 +5,7 @@ import 'vip_aurora_luxury.dart';
 import 'vip_member_social.dart';
 import 'vip_audience_activity.dart';
 import 'vip_audience_directory_tools.dart';
+import 'vip_audience_my_posts.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -223,6 +224,7 @@ class _AudienceMemberPage extends StatelessWidget {
     return ListView(padding:const EdgeInsets.all(20),children:[Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(children:[const CircleAvatar(radius:42,child:Icon(Icons.person_outline,size:42)),const SizedBox(height:12),Text(name,style:const TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.bold)),const Text('عضو جمهور مجاني')]))),
       VipMemberSocialPanel(owner:uid,name:name,audience:true,onOpenMember:_openMember),
       if(mine)...[
+        OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipAudienceMyPostsPage(viewer:uid))),icon:const Icon(Icons.article_outlined),label:const Text('مشاركاتي')),
         OutlinedButton.icon(onPressed:()=>showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>_AudienceEditNameDialog(uid:uid,initialName:name)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل اسم العرض')),
         TextButton(onPressed:()=>leave(context),child:const Text('مغادرة مجتمع الجمهور')),
       ]]);
