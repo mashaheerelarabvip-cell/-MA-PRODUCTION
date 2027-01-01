@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'vip_aurora_luxury.dart';
 import 'vip_member_social.dart';
 import 'vip_audience_activity.dart';
+import 'vip_audience_directory_tools.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -147,24 +148,55 @@ class _AudienceDirectory extends StatefulWidget {
 }
 class _AudienceDirectoryState extends State<_AudienceDirectory> {
   final docs=<QueryDocumentSnapshot<_Data>>[];
+  final _search=TextEditingController();
   bool loading=false, more=true;
   String error='';
+  String search='';
+  final String? viewer=FirebaseAuth.instance.currentUser?.uid;
   @override void initState(){super.initState();load();}
+  @override void dispose(){_search.dispose();super.dispose();}
   Future<void> load({bool reset=false}) async {
-    if(loading)return;setState((){loading=true;error='';if(reset){docs.clear();more=true;}});
+    if(loading||viewer==null||FirebaseAuth.instance.currentUser?.uid!=viewer)return;
+    setState((){loading=true;error='';if(reset){docs.clear();more=true;}});
     try{Query<_Data> q=_directory.orderBy(FieldPath.documentId).limit(30);
       if(docs.isNotEmpty)q=q.startAfterDocument(docs.last);
-      final v=await q.get(const GetOptions(source:Source.server));if(!_confirmed(v.metadata))throw StateError('unconfirmed');
+      final v=await q.get(const GetOptions(source:Source.server));
+      if(!_confirmed(v.metadata)||FirebaseAuth.instance.currentUser?.uid!=viewer)throw StateError('unconfirmed');
       if(mounted)setState((){docs.addAll(v.docs);more=v.docs.length==30;});
     }catch(_){if(mounted)setState((){docs.clear();more=false;error='تعذر عرض أعضاء الجمهور.';});}finally{if(mounted)setState(()=>loading=false);}
   }
+  void _clearSearch(){_search.clear();setState(()=>search='');}
   @override Widget build(BuildContext context)=>ListView(padding:const EdgeInsets.all(12),children:[
     Row(children:[const Expanded(child:Text('أعضاء الجمهور',style:TextStyle(color:_gold,fontWeight:FontWeight.bold))),IconButton(onPressed:loading?null:()=>load(reset:true),icon:const Icon(Icons.refresh),tooltip:'تحديث الأعضاء')]),
+    TextField(controller:_search,maxLength:80,onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(
+      labelText:'بحث باسم العرض',prefixIcon:const Icon(Icons.search),counterText:'',
+      suffixIcon:search.isEmpty?null:IconButton(onPressed:_clearSearch,tooltip:'مسح البحث',icon:const Icon(Icons.clear)))),
+    const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('البحث ضمن الأعضاء المحمّلين فقط؛ اعرض المزيد لتوسيع البحث.',style:TextStyle(fontSize:12))),
     if(docs.isEmpty&&!loading&&error.isEmpty)const Text('لا يوجد أعضاء بعد.'),
-    for(final d in docs) _AudienceName(key:ValueKey(d.id),uid:d.id,open:true,hideUnavailable:true),
+    for(final d in docs) _AudienceDirectoryRow(key:ValueKey(d.id),uid:d.id,viewer:viewer,search:search),
     if(loading)const LinearProgressIndicator(),if(error.isNotEmpty)Text(error),
-    if(more&&!loading&&docs.isNotEmpty)OutlinedButton(onPressed:()=>load(),child:const Text('عرض المزيد')),
+    if(more&&!loading&&docs.isNotEmpty)OutlinedButton(onPressed:()=>load(),child:Text(search.trim().isEmpty?'عرض المزيد':'تحميل أعضاء إضافيين للبحث')),
   ]);
+}
+
+/// Resolve each UID-only directory entry using the existing protected profile
+/// read. Keep its listener stable while the local search text changes.
+class _AudienceDirectoryRow extends StatefulWidget {
+  final String uid,search;
+  final String? viewer;
+  const _AudienceDirectoryRow({super.key,required this.uid,required this.viewer,required this.search});
+  @override State<_AudienceDirectoryRow> createState()=>_AudienceDirectoryRowState();
+}
+class _AudienceDirectoryRowState extends State<_AudienceDirectoryRow> {
+  late final _profile=_members.doc(widget.uid).snapshots(includeMetadataChanges:true);
+  @override Widget build(BuildContext context)=>StreamBuilder<_Doc>(stream:_profile,builder:(c,s){
+    final u=FirebaseAuth.instance.currentUser;
+    if(u==null||u.uid!=widget.viewer||!u.emailVerified||s.hasError||!s.hasData||!_confirmed(s.data!.metadata)||s.data!.data()?['active']!=true)return const SizedBox.shrink();
+    final name=s.data!.data()?['displayName'];
+    if(name is! String||name.trim().isEmpty||!vipAudienceNameMatches(name,widget.search))return const SizedBox.shrink();
+    return ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:4),leading:const CircleAvatar(child:Icon(Icons.person_outline)),
+      title:Text(name,maxLines:1,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:()=>_openMember(context,widget.uid));
+  });
 }
 class _AudienceName extends StatelessWidget {
   final String uid;
@@ -189,8 +221,62 @@ class _AudienceMemberPage extends StatelessWidget {
     if(s.hasError)return _notice('عضو غير متاح.');if(!s.hasData||!_confirmed(s.data!.metadata))return const Center(child:CircularProgressIndicator());if(s.data!.data()?['active']!=true)return _notice('عضو غير متاح.');
     final name=_name(s.data!.data());final mine=FirebaseAuth.instance.currentUser?.uid==uid;
     return ListView(padding:const EdgeInsets.all(20),children:[Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(children:[const CircleAvatar(radius:42,child:Icon(Icons.person_outline,size:42)),const SizedBox(height:12),Text(name,style:const TextStyle(color:_gold,fontSize:24,fontWeight:FontWeight.bold)),const Text('عضو جمهور مجاني')]))),
-      VipMemberSocialPanel(owner:uid,name:name,audience:true,onOpenMember:_openMember),if(mine)TextButton(onPressed:()=>leave(context),child:const Text('مغادرة مجتمع الجمهور'))]);
+      VipMemberSocialPanel(owner:uid,name:name,audience:true,onOpenMember:_openMember),
+      if(mine)...[
+        OutlinedButton.icon(onPressed:()=>showDialog<bool>(context:context,barrierDismissible:false,builder:(_)=>_AudienceEditNameDialog(uid:uid,initialName:name)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل اسم العرض')),
+        TextButton(onPressed:()=>leave(context),child:const Text('مغادرة مجتمع الجمهور')),
+      ]]);
   });}));
+}
+/// Own display-name edit only. Preserve the original membership, creation
+/// timestamp and active state, and update the UID-only directory atomically.
+class _AudienceEditNameDialog extends StatefulWidget {
+  final String uid,initialName;
+  const _AudienceEditNameDialog({required this.uid,required this.initialName});
+  @override State<_AudienceEditNameDialog> createState()=>_AudienceEditNameDialogState();
+}
+class _AudienceEditNameDialogState extends State<_AudienceEditNameDialog> {
+  late final TextEditingController name=TextEditingController(text:widget.initialName);
+  bool busy=false;
+  String error='';
+  @override void dispose(){name.dispose();super.dispose();}
+  bool get valid {
+    final value=vipAudienceDisplayName(name.text);
+    return value!=null&&value!=widget.initialName;
+  }
+  Future<void> save()async{
+    final value=vipAudienceDisplayName(name.text);
+    final user=FirebaseAuth.instance.currentUser;
+    if(busy||value==null||value==widget.initialName||user==null||user.uid!=widget.uid||!user.emailVerified)return;
+    setState((){busy=true;error='';});
+    try{
+      await user.getIdToken(true);
+      await _db.runTransaction<void>((t)async{
+        final p=_members.doc(widget.uid),d=_directory.doc(widget.uid);
+        final current=await t.get(p),stub=await t.get(d);
+        final nowUser=FirebaseAuth.instance.currentUser;
+        if(nowUser?.uid!=widget.uid||nowUser?.emailVerified!=true||current.data()?['active']!=true||stub.data()?['active']!=true)throw StateError('audience unavailable');
+        t.update(p,{'displayName':value,'updatedAt':FieldValue.serverTimestamp()});
+        t.update(d,{'updatedAt':FieldValue.serverTimestamp()});
+      });
+      if(mounted)Navigator.pop(context,true);
+    }catch(_){
+      if(mounted)setState(()=>error='تعذّر حفظ الاسم. تحقّق من الاتصال وصلاحية عضوية الجمهور.');
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>AlertDialog(
+    title:const Text('تعديل اسم العرض'),
+    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      const Text('بيظهر الاسم الجديد لأعضاء الجمهور. ما بيغيّر حسابك الأساسي أو صفتك.'),
+      const SizedBox(height:12),
+      TextField(controller:name,maxLength:80,enabled:!busy,onChanged:(_)=>setState(()=>error=''),
+        decoration:const InputDecoration(labelText:'اسم العرض',hintText:'لا تضع بريدًا أو رقم هاتف')),
+      if(busy)const LinearProgressIndicator(),
+      if(error.isNotEmpty)Text(error),
+    ]),
+    actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(context,false),child:const Text('إلغاء')),
+      FilledButton(onPressed:busy||!valid?null:save,child:const Text('حفظ'))],
+  );
 }
 class _AudienceFeed extends StatefulWidget {
   final String viewer;
