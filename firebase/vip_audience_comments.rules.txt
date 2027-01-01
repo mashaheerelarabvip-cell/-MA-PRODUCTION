@@ -1,0 +1,71 @@
+// Update 42: ordinary audience comments and comment reports.
+// Insert only after validated Update 36 + 41 fragments, inside database match.
+// The atomic per-actor cooldown write checks the commenter; the comment write
+// checks the post's current ordinary author and two-way blocks.
+function acState(uid) {
+  return /databases/$(database)/documents/vipAudienceCommentStateV1/$(uid);
+}
+function acComment(postId,commentId) {
+  return /databases/$(database)/documents/vipAudiencePostsV1/$(postId)/comments/$(commentId);
+}
+function acId(id) { return id is string && id.matches('^[A-Za-z0-9]{20}$'); }
+function acShape(d,uid) {
+  return d.keys().hasAll(['authorUid','text','createdAt'])
+    && d.keys().hasOnly(['authorUid','text','createdAt'])
+    && d.authorUid == uid && d.text is string && d.text.size() > 0 && d.text.size() <= 300
+    && d.createdAt == request.time;
+}
+function acStateShape(d,postId,commentId) {
+  return d.keys().hasAll(['lastPostId','lastCommentId','lastAt'])
+    && d.keys().hasOnly(['lastPostId','lastCommentId','lastAt'])
+    && acId(postId) && acId(commentId)
+    && d.lastPostId == postId && d.lastCommentId == commentId && d.lastAt == request.time;
+}
+function acStateWrite(uid) {
+  let d = request.resource.data;
+  return auSelf(uid) && auReady() && acStateShape(d,d.lastPostId,d.lastCommentId)
+    && !exists(acComment(d.lastPostId,d.lastCommentId))
+    && acShape(getAfter(acComment(d.lastPostId,d.lastCommentId)).data,uid);
+}
+function acTarget(postId,uid) {
+  let author = get(auPost(postId)).data.authorUid;
+  return auSelf(uid) && author is string && auActive(author)
+    && (uid == author || !vsBlocked(uid,author));
+}
+function acRead(postId) {
+  return (auReady() || vaReviewer()) && exists(auPost(postId));
+}
+match /vipAudienceCommentStateV1/{uid} {
+  allow get: if auSelf(uid);
+  allow list, delete: if false;
+  allow create: if acStateWrite(uid);
+  allow update: if acStateWrite(uid) && resource.data.lastAt is timestamp
+    && request.time >= resource.data.lastAt + duration.value(10,'s');
+}
+match /vipAudiencePostsV1/{postId}/comments/{commentId} {
+  allow get: if acRead(postId);
+  allow list: if acRead(postId) && request.query.limit != null && request.query.limit <= 50;
+  allow create: if acId(postId) && acId(commentId) && acTarget(postId,request.auth.uid)
+    && acShape(request.resource.data,request.auth.uid)
+    && acStateShape(getAfter(acState(request.auth.uid)).data,postId,commentId);
+  allow update: if false;
+  allow delete: if (vaSigned() && request.auth.uid == resource.data.authorUid) || vaReviewer();
+}
+// Comment reports are independent of post reports. Only active reviewers
+// can access or resolve the queue. No report is visible to ordinary members.
+match /vipAudienceCommentReportsV1/{id} {
+  allow get: if vaReviewer();
+  allow list: if vaReviewer() && request.query.limit != null && request.query.limit <= 50;
+  allow create: if auReady()
+    && request.resource.data.keys().hasAll(['postId','commentId','reporterUid','reason','createdAt'])
+    && request.resource.data.keys().hasOnly(['postId','commentId','reporterUid','reason','createdAt'])
+    && request.resource.data.reporterUid == request.auth.uid
+    && acId(request.resource.data.postId) && acId(request.resource.data.commentId)
+    && id == request.resource.data.postId + '_' + request.resource.data.commentId + '_' + request.auth.uid
+    && exists(auPost(request.resource.data.postId))
+    && exists(acComment(request.resource.data.postId,request.resource.data.commentId))
+    && request.resource.data.reason is string && request.resource.data.reason.size() > 0
+    && request.resource.data.reason.size() <= 200 && request.resource.data.createdAt == request.time;
+  allow update: if false;
+  allow delete: if vaReviewer();
+}

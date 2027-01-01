@@ -8,6 +8,7 @@ import 'vip_audience_directory_tools.dart';
 import 'vip_audience_my_posts.dart';
 import 'vip_audience_follow_feed.dart';
 import 'vip_audience_post_likes.dart';
+import 'vip_audience_comments.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -312,7 +313,8 @@ class _AudienceFeedState extends State<_AudienceFeed> {
           title:Text(confirmedName,maxLines:1,overflow:TextOverflow.ellipsis),trailing:const Icon(Icons.chevron_right),onTap:()=>_openMember(context,author)),
       Text(body),
       VipAudiencePostLikes(key:ValueKey('likes:${widget.viewer}:${p.id}:$author'),viewer:widget.viewer,author:author,postId:p.id),
-      Row(mainAxisAlignment:MainAxisAlignment.end,children:[
+      Wrap(alignment:WrapAlignment.end,children:[
+        TextButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>VipAudienceCommentsPage(viewer:widget.viewer,postId:p.id))),icon:const Icon(Icons.chat_bubble_outline),label:const Text('تعليقات')),
         TextButton.icon(onPressed:()=>report(p),icon:const Icon(Icons.flag_outlined),label:const Text('بلاغ')),
         if(author==widget.viewer)TextButton.icon(onPressed:()=>remove(p),icon:const Icon(Icons.delete_outline),label:const Text('حذف')),
       ]),
