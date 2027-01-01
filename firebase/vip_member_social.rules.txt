@@ -1,0 +1,61 @@
+// Member-profile social connections. Add inside the existing database match.
+// Independent of the previously private Reel-follow collection. No migration.
+// Requires Update 31 admission helpers. No client writes to counters or roles.
+function vsActive(uid) {
+  return vaAdmitted(uid) && !exists(vaSanction(uid));
+}
+function vsViewer() {
+  return vaSigned() && vsActive(request.auth.uid);
+}
+function vsRead(uid) { return vsViewer() && vsActive(uid); }
+function vsBlocked(source,target) {
+  return exists(/databases/$(database)/documents/chatBlocks/$(source)/members/$(target))
+    || exists(/databases/$(database)/documents/chatBlocks/$(target)/members/$(source));
+}
+function vsCreate(source,target) {
+  return vsViewer() && request.auth.uid == source && source != target
+    && vsActive(target) && !vsBlocked(source,target);
+}
+function vsRemove(source,target) {
+  return vsViewer() && (request.auth.uid == source || request.auth.uid == target);
+}
+function vsFollowing(source,target) {
+  return /databases/$(database)/documents/vipMemberSocialV1/$(source)/following/$(target);
+}
+function vsFollower(source,target) {
+  return /databases/$(database)/documents/vipMemberSocialV1/$(target)/followers/$(source);
+}
+function vsEdge(d) {
+  return d.keys().hasAll(['createdAt']) && d.keys().hasOnly(['createdAt'])
+    && d.createdAt == request.time;
+}
+function vsPaired(p) {
+  return !exists(p) && existsAfter(p) && vsEdge(getAfter(p).data);
+}
+function vsList(uid) {
+  // The count aggregation uses the same bounded query as list reads.
+  return vsRead(uid) && request.query.limit != null && request.query.limit <= 5000;
+}
+match /vipMemberSocialV1/{uid}/following/{target} {
+  allow get: if vsRead(uid);
+  allow list: if vsList(uid);
+  allow create: if vsCreate(uid,target) && vsEdge(request.resource.data)
+    && vsPaired(vsFollower(uid,target));
+  allow delete: if vsRemove(uid,target) && !existsAfter(vsFollower(uid,target));
+  allow update: if false;
+}
+match /vipMemberSocialV1/{uid}/followers/{source} {
+  allow get: if vsRead(uid);
+  allow list: if vsList(uid);
+  allow create: if vsCreate(source,uid) && vsEdge(request.resource.data)
+    && vsPaired(vsFollowing(source,uid));
+  allow delete: if vsRemove(source,uid) && !existsAfter(vsFollowing(source,uid));
+  allow update: if false;
+}
+match /vipMemberSocialV1/{uid}/likes/{source} {
+  allow get: if vsRead(uid);
+  allow list: if vsList(uid);
+  allow create: if vsCreate(source,uid) && vsEdge(request.resource.data);
+  allow delete: if vsRemove(source,uid);
+  allow update: if false;
+}
