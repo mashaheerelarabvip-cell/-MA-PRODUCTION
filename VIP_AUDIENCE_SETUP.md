@@ -60,3 +60,14 @@ npx firebase emulators:exec --only firestore --project demo-vip-admission 'node 
 npx firebase emulators:exec --only firestore --project demo-vip-admission 'node staging-chain-smoke.mjs --emulator'
 ```
 If the live test-project rules changed since export, stop, re-export, review the differences and rerun before installing a candidate. Final release remains gated on live staging SDK, real verified test logins, and separately authorized production rollout.
+
+## Offline preparation checkpoint — no deployment
+The live rules editor did not retain the initial staging publication on reload. The exact prior baseline was still active at the last verified reading. The historical full-rehearsal candidate hash above differs from the deterministic reconstruction hash, so those earlier test results do not certify the new candidate. The complete private export is not in GitHub; repository fragments and test fixtures are not a replacement for it.
+
+The new preparation command is entirely offline, accepts only the identified isolated staging project, verifies the exact baseline and fragment SHA-256 values, preserves all baseline bytes except the insertion, and refuses to overwrite any existing file. Its self-test now runs in audience CI, including when the admission, room, social, audience or preparation code changes. It never publishes rules or accesses credentials.
+
+```sh
+node tests/admission/prepare-staging-rules.mjs --self-test
+node tests/admission/prepare-staging-rules.mjs --confirm-project ma-vip-update-34-test /private/export.rules /private/candidate.rules
+```
+The generated candidate must have SHA-256 `d03ac3d1a7e6b91028256d55ca2ed5e3a45fa0e8fdd7b08c5e20a85b19c4ce37`. It is an **unpublished, unapproved-for-deployment** reconstruction, not the historical candidate. Repeat all complete-rule emulator tests and record the exact candidate hash and outcomes. A live staging verification requires separately isolated authorized access to `ma-vip-update-34-test`. No production credentials, rules, data, merge or deployment are needed for this checkpoint.
