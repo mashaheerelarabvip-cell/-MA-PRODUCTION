@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'vip_professions.dart';
+import 'vip_member_social.dart';
 
 // The short reference is display-only. Authentication and QR resolution use the exact UID.
 String vipMemberNumber(String uid) {
@@ -72,6 +73,9 @@ class VipMemberPage extends StatelessWidget {
               return ListView(padding:const EdgeInsets.all(20),children:[
                 Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),
                   child:VipAuroraMemberCard(uid:uid,username:name,fullName:fullName,position:position,job:job,region:region,image:image,mine:mine))),
+                const SizedBox(height:12),
+                VipMemberSocialPanel(owner: uid, name: name, onOpenMember: (ctx, memberUid) =>
+                  Navigator.push(ctx, MaterialPageRoute(builder: (_) => VipMemberPage(uid: memberUid, homeBuilder: homeBuilder)))),
                 const SizedBox(height:20),
                 if(bio.isNotEmpty)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,
                   children:[const Text('نبذة عن العضو',style:TextStyle(color:_gold,fontWeight:FontWeight.bold)),const SizedBox(height:6),Text(bio)]))),
