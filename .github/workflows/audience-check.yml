@@ -2,7 +2,7 @@ name: Check free VIP audience community
 on:
   pull_request:
     branches: [main, update-35-member-social]
-    paths: ['main.dart','lib/vip_audience_page.dart','lib/vip_member_social.dart','firebase/vip_audience.rules.txt','tests/admission/audience.test.mjs','tests/admission/staging-chain-smoke.mjs','.github/workflows/audience-check.yml']
+    paths: ['main.dart','lib/vip_audience_page.dart','lib/vip_member_social.dart','firebase/vip_audience.rules.txt','tests/admission/audience.test.mjs','tests/admission/staging-chain-smoke.mjs','tests/admission/social.test.mjs','tests/admission/full-rules-regression.mjs','.github/workflows/audience-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm install --no-audit --no-fund
-      - run: npx firebase emulators:exec --only firestore --project demo-vip-admission 'node audience.test.mjs && node staging-chain-smoke.mjs --emulator'
+      - run: npx firebase emulators:exec --only firestore --project demo-vip-admission 'node audience.test.mjs && node social.test.mjs && node staging-chain-smoke.mjs --emulator'
   web-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
 import {doc,collection,setDoc,getDoc,getDocs,updateDoc,deleteDoc,writeBatch,serverTimestamp,query,limit,getCountFromServer} from 'firebase/firestore';
 const f=n=>fs.readFileSync(new URL('../../firebase/'+n,import.meta.url),'utf8');
-const rules=`rules_version='2'; service cloud.firestore { match /databases/{database}/documents {
+if(process.env.FULL_STAGING_RULES_FILE&&!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw Error('Full staging rules require local emulator');
+const rules=process.env.FULL_STAGING_RULES_FILE?fs.readFileSync(process.env.FULL_STAGING_RULES_FILE,'utf8'):`rules_version='2'; service cloud.firestore { match /databases/{database}/documents {
   ${f('vip_admission.rules.txt')}\n${f('vip_professional_rooms.rules.txt')}\n${f('vip_member_social.rules.txt')}
   match /{document=**} {allow read,write: if false;}
 }}`;

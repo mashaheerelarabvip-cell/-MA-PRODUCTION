@@ -38,3 +38,25 @@ export FIREBASE_PROJECT_ID=ma-vip-update-34-test
 node staging-chain-smoke.mjs --live-staging
 ```
 The script refuses unconfirmed or conflicting project configurations, confirms every test login token's project, and removes only its own uniquely named fixtures. A live staging success must be recorded separately; it cannot be inferred from emulator success.
+
+## Full-staging-rules rehearsal — 2027-01-01
+Read the existing rules from the dedicated Firebase test project ma-vip-update-34-test (not production). The private working copy is byte-for-byte identical to the console export:
+- Baseline (Update 34), SHA-256: `762ebd7c57e1e6f549ec39af6fbca47e21b722ba679602f1db4a669313bd438d`
+- Candidate (Updates 34–36), SHA-256: `d2c6de9b1873f81c6aa7d7295c4c784e2d8e0052b33629b297dc290ed3ca40ee`
+- Exact transformation: preserve the existing full rule file; insert the existing Update 35 and 36 fragments, in that order, immediately before the final default-deny match. No previous rules changed. Keep the baseline privately for rollback; do not replace production rules with this test-project snapshot.
+
+Real emulator results against the complete candidate: 118 audience assertions, 54 member-social assertions, and 53 cross-release end-to-end checks all passed. A separate legacy regression checked 48 cases each against baseline and candidate (96 total), testing official chat, member profiles, Reels, live pilot, PK, private room content and role restrictions. This verifies the tested legacy behavior was preserved. No live SDK test or production release is implied.
+
+The full-rules regression requires the exact exported baseline and the candidate file. Supply absolute local file paths in the environment. The script independently verifies the baseline hash and the precise insertion of the two repository fragments, refuses non-loopback use, and checks existing VIP access before and after the insertion. Use a fresh emulator for each run (the full rules may require a bounded Java heap).
+```sh
+cd tests/admission
+export BASELINE_STAGING_RULES_FILE=/absolute/path/to/exported-test-baseline.rules
+export EXPECTED_STAGING_BASELINE_SHA256=762ebd7c57e1e6f549ec39af6fbca47e21b722ba679602f1db4a669313bd438d
+export FULL_STAGING_RULES_FILE=/absolute/path/to/reviewed-test-candidate.rules
+npx firebase emulators:exec --only firestore --project demo-vip-admission 'node full-rules-regression.mjs --baseline'
+npx firebase emulators:exec --only firestore --project demo-vip-admission 'node full-rules-regression.mjs --candidate'
+npx firebase emulators:exec --only firestore --project demo-vip-admission 'node audience.test.mjs'
+npx firebase emulators:exec --only firestore --project demo-vip-admission 'node social.test.mjs'
+npx firebase emulators:exec --only firestore --project demo-vip-admission 'node staging-chain-smoke.mjs --emulator'
+```
+If the live test-project rules changed since export, stop, re-export, review the differences and rerun before installing a candidate. Final release remains gated on live staging SDK, real verified test logins, and separately authorized production rollout.
