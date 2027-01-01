@@ -2,6 +2,7 @@
 // before and after inserting Updates 35 and 36. No production/live access.
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
+import {verifyRelease46Bytes} from './prepare-release46-rules.mjs';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
 import {doc,getDoc,setDoc,collection,getDocs,query,limit,where,serverTimestamp,deleteDoc} from 'firebase/firestore';
@@ -18,7 +19,8 @@ assert.ok(base.includes('function vaSigned()')&&base.includes('function vrMayEnt
 assert.ok(!base.includes('function vsActive(')&&!base.includes('function auOfficial('),'Baseline already contains new fragments');
 const root=new URL('../../firebase/',import.meta.url);
 const inserted=['vip_member_social.rules.txt','vip_audience.rules.txt'].map(n=>fs.readFileSync(new URL(n,root),'utf8')).join('\n')+'\n';
-assert.equal(candidate,base.slice(0,-footer.length)+inserted+footer,'Candidate must preserve all baseline bytes and add only the approved fragments');
+if(process.argv.includes('--release46'))verifyRelease46Bytes(fs.readFileSync(before),fs.readFileSync(after));
+else assert.equal(candidate,base.slice(0,-footer.length)+inserted+footer,'Candidate must preserve all baseline bytes and add only the approved fragments');
 console.log('Baseline SHA-256:',hash(base));console.log('Candidate SHA-256:',hash(candidate));
 const artist='legacyArtist',peer='legacyPeer',reviewer='legacyReviewer',fan='ordinaryFan',unverified='unverifiedFan',banned='bannedArtist';
 const room=artist+'_'+peer;
