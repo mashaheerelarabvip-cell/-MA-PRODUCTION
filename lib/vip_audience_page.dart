@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'vip_aurora_luxury.dart';
 import 'vip_member_social.dart';
+import 'vip_audience_activity.dart';
 
 typedef _Data = Map<String, dynamic>;
 typedef _Doc = DocumentSnapshot<_Data>;
@@ -133,11 +134,11 @@ class _JoinAudienceState extends State<_JoinAudience> {
 class _AudienceHub extends StatelessWidget {
   final String viewer,displayName;
   const _AudienceHub({required this.viewer,required this.displayName});
-  @override Widget build(BuildContext context) => DefaultTabController(length:2, child: Column(children:[
+  @override Widget build(BuildContext context) => DefaultTabController(length:3, child: Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(12,8,12,4),child:Row(children:[const CircleAvatar(child:Icon(Icons.person_outline)),const SizedBox(width:8),Expanded(child:Text(displayName,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_gold,fontWeight:FontWeight.bold))),
       TextButton.icon(onPressed:()=>_openMember(context,viewer),icon:const Icon(Icons.badge_outlined),label:const Text('ملفي'))])),
-    const TabBar(tabs:[Tab(text:'مشاركات الجمهور',icon:Icon(Icons.forum_outlined)),Tab(text:'الأعضاء',icon:Icon(Icons.groups_outlined))]),
-    Expanded(child:TabBarView(children:[_AudienceFeed(key:ValueKey('feed:$viewer'),viewer:viewer),_AudienceDirectory(key:ValueKey('directory:$viewer'))])),
+    const TabBar(tabs:[Tab(text:'المشاركات',icon:Icon(Icons.forum_outlined)),Tab(text:'الأعضاء',icon:Icon(Icons.groups_outlined)),Tab(text:'النشاط',icon:Icon(Icons.notifications_none))]),
+    Expanded(child:TabBarView(children:[_AudienceFeed(key:ValueKey('feed:$viewer'),viewer:viewer),_AudienceDirectory(key:ValueKey('directory:$viewer')),VipAudienceActivity(key:ValueKey('activity:$viewer'),viewer:viewer,onOpenMember:_openMember)])),
   ]));
 }
 class _AudienceDirectory extends StatefulWidget {
