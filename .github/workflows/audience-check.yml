@@ -1,0 +1,42 @@
+name: Check free VIP audience community
+on:
+  pull_request:
+    branches: [main, update-35-member-social]
+    paths: ['main.dart','lib/vip_audience_page.dart','lib/vip_member_social.dart','firebase/vip_audience.rules.txt','tests/admission/audience.test.mjs','.github/workflows/audience-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audience-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tests/admission
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-audit --no-fund
+      - run: npx firebase emulators:exec --only firestore --project demo-vip-admission 'node audience.test.mjs'
+  web-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+      - run: flutter test test/vip_member_card_test.dart
+      - run: flutter build web --release

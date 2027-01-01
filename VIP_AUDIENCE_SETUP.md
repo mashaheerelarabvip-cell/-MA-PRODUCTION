@@ -1,0 +1,15 @@
+# Update 36 draft — free audience community
+
+## Audience vs VIP
+Anyone with a confirmed Firebase Auth email and no sanction can opt into the free audience community immediately with a public display name. No profession, fee or admission review is needed. The app links the community from the main header, membership section and signed-in account. Audience participants can browse opted-in audience profiles, publish text, like/follow/unfollow profiles, view paginated social lists, and report content. VIP professionals may independently opt into this same audience community. No access to the restricted VIP Messenger, private conversations, professional rooms, VIP profiles, paid entitlements or administrator roles is granted by joining. Existing private Reel follows and professional profile social graphs remain separate; no migration.
+
+Audience profiles and relationships are visible to confirmed, opted-in audience participants (names are self-described). The profile stores only display name, active flag and timestamps. A participant can leave and later rejoin. Old posts and edge documents can remain until user or administrator removal; counts may include old relationships. Directory queries page 30 records at a time. The feed displays the latest 50 posts. The social panel uses the existing server-bounded 5,000 count and paginated list controls.
+
+## Abuse controls
+Posts contain only author UID, text (1–500 characters) and server timestamp. A coupled per-member posting state atomically enforces a 15-second posting cooldown; clients cannot submit separate posts/cooldown state or impersonate others. No text editing, attachments or payments. Each audience member can report a post once; authorized active VIP reviewers can read and resolve reports/remove posts, and authors may delete their own posts. Existing sanctions deny audience participation; two-way chat blocks prevent new social relations. Prior relationships/posts are not automatically removed. No new IAM role or cloud service required.
+
+## Release gates
+1. Keep this work stacked on Update 35; do not merge until Updates 34/35 have passed their own live verification and release gates.
+2. Run isolated audience rules checks and Flutter build (no deployment). The local emulator covered 66 assertions, including verified free signup without `chatAccess`, professional-room/admin denial, member directory privacy, posting cooldown, moderation, audience social pairs, leaving and sanctions.
+3. Review and back up complete Firebase rules. Insert `firebase/vip_audience.rules.txt` once inside the existing documents match only after admission, professional and social rules are installed; preserve existing rules and check for broader overlapping allows. Existing production authentication and billing are not changed.
+4. Run live staging direct SDK checks with real verified synthetic accounts, including regular non-VIP members, opt-in VIPs, sanctions, blocks, moderation and all directory/aggregate queries. Test sign-in, join/leave and the public app in a staging build; emulator tests alone do not substitute for this step. Publish only after validation and authorized rollback review.
