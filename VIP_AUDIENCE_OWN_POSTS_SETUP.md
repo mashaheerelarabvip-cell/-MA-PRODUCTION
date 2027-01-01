@@ -1,0 +1,7 @@
+# Update 39 draft — My audience posts
+
+Adds a "My posts" button to the ordinary audience participant's own profile. The new route independently verifies the signed-in and email-confirmed viewer and the existing server-confirmed ordinary-audience directory query before mounting any personal content. Posts are read using an author filter with a bounded document-ID cursor (30 per page) and loaded pages are sorted locally by date. The list explicitly does not claim to be the globally newest posts. It refreshes on demand rather than claiming continuous synchronization. The application displays only its own viewer's posts; ordinary audience posts remain readable to other eligible audience participants under Update 36 rules.
+
+The delete action requires confirmation, rechecks the current account and author in a transaction, and removes the row only after success. No mass deletion, no moderator functions, no ability to edit posts, and no new security rules, collections or account privileges. Existing moderation and historical-post cleanup permissions are unchanged. An ordinary participant must be eligible to open this route even though authorized reviewers retain the original moderation read elsewhere.
+
+Validation: local offline rules emulator for exact author query, cursor paging, ownership and promotion; Flutter sort/deduplication tests; web build. Live Firestore index availability, mobile UI and full earlier staging rules checks remain pending. Stack only on Update 38; production release remains separately gated.
