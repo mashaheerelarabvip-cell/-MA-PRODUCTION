@@ -2,7 +2,7 @@ name: Check free VIP audience community
 on:
   pull_request:
     branches: [main, update-35-member-social]
-    paths: ['main.dart','lib/vip_audience_page.dart','lib/vip_member_social.dart','firebase/vip_audience.rules.txt','tests/admission/audience.test.mjs','tests/admission/staging-chain-smoke.mjs','tests/admission/social.test.mjs','tests/admission/full-rules-regression.mjs','.github/workflows/audience-check.yml']
+    paths: ['main.dart','lib/vip_audience_page.dart','lib/vip_member_social.dart','firebase/vip_admission.rules.txt','firebase/vip_professional_rooms.rules.txt','firebase/vip_member_social.rules.txt','firebase/vip_audience.rules.txt','tests/admission/audience.test.mjs','tests/admission/staging-chain-smoke.mjs','tests/admission/social.test.mjs','tests/admission/full-rules-regression.mjs','tests/admission/prepare-staging-rules.mjs','.github/workflows/audience-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify offline staging preparation guards (no Firebase access)
+        run: node prepare-staging-rules.mjs --self-test
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
