@@ -1,0 +1,72 @@
+name: Update 46 release candidate — offline checks only
+on:
+  pull_request:
+    branches: [update-45-audience-polish]
+    paths: ['tests/admission/**','firebase/**','lib/**','test/**','.github/workflows/release46-check.yml','VIP_RELEASE_46_CHECKLIST.md']
+permissions:
+  contents: read
+jobs:
+  release46-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests/admission
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-audit --no-fund
+      - run: node prepare-release46-rules.mjs --self-test
+      - run: npx firebase emulators:exec --only firestore --project demo-vip-admission 'node release46-journey.test.mjs'
+  release46-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=web --project-name arab_vip .
+          flutter pub get
+      - name: All tracked Flutter tests
+        run: |
+          mapfile -t tracked_tests < <(git ls-files 'test/*_test.dart')
+          test "${#tracked_tests[@]}" -gt 0
+          flutter test "${tracked_tests[@]}"
+      - name: Prepare converter bundle (no live services)
+        run: |
+          npm install --prefix tools/reel-converter --no-audit --no-fund
+          tools/reel-converter/node_modules/.bin/esbuild tools/reel-converter/browser.mjs --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=web/vip-reel-converter-v11.js
+      - name: Build-only candidate (not a live staging or production deployment)
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          flutter build web --release --base-href "/${REPO_NAME}/"
+          test -f build/web/index.html
+          grep -F "<base href=\"/${REPO_NAME}/\">" build/web/index.html
+          for version in {1..11}; do
+            cp web/vip-reel-converter-v11.js "build/web/vip-reel-converter-v${version}.js"
+          done
+          printf '%s\n' 'Mediabunny 1.66.8 (MPL-2.0): https://github.com/Vanilagy/mediabunny ; source package: https://www.npmjs.com/package/mediabunny/v/1.66.8 ; AAC encoder extension: https://www.npmjs.com/package/@mediabunny/aac-encoder/v/1.66.8' > build/web/vip-reel-converter-notice.txt
+          printf 'Build-only evidence. Do not launch against production.\nPR head: %s\nChecked-out SHA: %s\nTree: %s\nWorkflow: %s\n' "$PR_HEAD_SHA" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$GITHUB_RUN_ID" > build/release46-build-note.txt
+          (cd build/web && find . -type f -print0 | sort -z | xargs -0 sha256sum) > build/release46-checksums.txt
+      - name: Retain build-only artifact for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: MA_Production_Update46_BUILD_ONLY
+          path: |
+            build/web/
+            build/release46-build-note.txt
+            build/release46-checksums.txt
+          retention-days: 7
