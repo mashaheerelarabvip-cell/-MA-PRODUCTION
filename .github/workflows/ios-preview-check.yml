@@ -1,0 +1,55 @@
+name: iOS preview — unsigned build only
+on:
+  pull_request:
+    branches: [update-46-release-candidate]
+    paths: ['lib/main_ios.dart','lib/vip_ios_preview_config.dart','test/vip_ios_preview_config_test.dart','tools/ios/**','.github/workflows/ios-preview-check.yml','VIP_IOS_PREVIEW_SETUP.md']
+permissions:
+  contents: read
+jobs:
+  ios-preview:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare native project with original assets
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=ios --project-name arab_vip --org com.mashaheerelarabvip --no-pub .
+          cp main.dart news.dart lib/
+          python3 tools/ios/configure_preview.py
+          flutter pub get
+          cat > ios-preview-icons.yaml <<'ICONS'
+          flutter_launcher_icons:
+            android: false
+            ios: true
+            image_path: assets/logo.png
+            remove_alpha_ios: true
+          ICONS
+          dart run flutter_launcher_icons -f ios-preview-icons.yaml
+      - name: Check isolated configuration guard
+        run: flutter test test/vip_ios_preview_config_test.dart
+      - name: Compile unsigned iPhone application
+        run: |
+          flutter build ios --release --no-codesign --target lib/main_ios.dart
+          test -d build/ios/iphoneos/Runner.app
+      - name: Bundle unsigned IPA for review only
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-package/Payload" "$RUNNER_TEMP/ios-preview-output"
+          ditto build/ios/iphoneos/Runner.app "$RUNNER_TEMP/ios-package/Payload/Runner.app"
+          (cd "$RUNNER_TEMP/ios-package" && /usr/bin/zip -qry "$RUNNER_TEMP/ios-preview-output/MA_Production_iOS_UNSIGNED.ipa" Payload)
+          (cd "$RUNNER_TEMP/ios-preview-output" && shasum -a 256 MA_Production_iOS_UNSIGNED.ipa > SHA256.txt)
+          printf '%s\n' 'Unsigned build, cannot be installed on an iPhone as delivered.' 'The default app opens a hold screen without initializing Firebase.' 'Not a signed or approved release. No App Store or TestFlight upload.' "Checked-out SHA: $GITHUB_SHA" "Workflow: $GITHUB_RUN_ID" > "$RUNNER_TEMP/ios-preview-output/README.txt"
+      - name: Retain unsigned review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MA_Production_iOS_UNSIGNED_BUILD_ONLY
+          path: ${{ runner.temp }}/ios-preview-output/
+          retention-days: 7
