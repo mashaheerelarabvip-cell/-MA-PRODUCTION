@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   ios-preview:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - name: Require private staging bundle before setup
