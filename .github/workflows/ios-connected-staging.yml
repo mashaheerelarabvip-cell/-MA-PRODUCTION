@@ -1,0 +1,114 @@
+name: iOS connected staging — encrypted artifact
+on:
+  push:
+    branches: [ios-preview-update-46]
+    paths: ['.github/workflows/ios-connected-staging.yml']
+permissions:
+  contents: read
+jobs:
+  ios-preview:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Require private staging bundle before setup
+        env:
+          BUILD_BUNDLE: ${{ secrets.MA_VIP_STAGING_BUILD_BUNDLE }}
+        run: |
+          if [ -z "$BUILD_BUNDLE" ]; then
+            echo 'Staging bundle not configured. No build performed.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare native project with original assets
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+          mkdir -p lib assets
+          cp main.dart news.dart lib/
+          cp logo.png cover.png reference.png assets/
+          flutter create --platforms=ios --project-name arab_vip --org com.mashaheerelarabvip --no-pub .
+          cp main.dart news.dart lib/
+          python3 tools/ios/configure_preview.py
+          flutter pub get
+          cat > ios-preview-icons.yaml <<'ICONS'
+          flutter_launcher_icons:
+            android: false
+            ios: true
+            image_path: assets/logo.png
+            remove_alpha_ios: true
+          ICONS
+          dart run flutter_launcher_icons -f ios-preview-icons.yaml
+      - name: Check isolated configuration guard
+        run: flutter test test/vip_ios_preview_config_test.dart
+      - name: Validate staging inputs and prepare confidential compile configuration
+        env:
+          BUILD_BUNDLE: ${{ secrets.MA_VIP_STAGING_BUILD_BUNDLE }}
+        run: |
+          umask 077
+          python3 - <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          try:
+              b=json.loads(os.environ["BUILD_BUNDLE"])
+              d=b["ios"]
+              prefix="IOS_"
+              names=["ENABLE_ISOLATED_STAGING","FIREBASE_PROJECT_ID","FIREBASE_APP_ID","FIREBASE_API_KEY","FIREBASE_SENDER_ID","FIREBASE_STORAGE_BUCKET","FIREBASE_BUNDLE_ID"]
+              assert set(d)=={prefix+k for k in names}
+              assert b["target"]=="ma-vip-update-34-test"
+              assert d[prefix+"ENABLE_ISOLATED_STAGING"] is True or d[prefix+"ENABLE_ISOLATED_STAGING"]=="true"
+              assert d[prefix+"FIREBASE_PROJECT_ID"]==b["target"]
+              assert d[prefix+"FIREBASE_SENDER_ID"]=="257331955276"
+              assert d[prefix+"FIREBASE_STORAGE_BUCKET"]=="ma-vip-update-34-test.firebasestorage.app"
+              assert d[prefix+"FIREBASE_BUNDLE_ID"]=="com.mashaheerelarabvip.preview"
+              assert re.fullmatch(r"1:257331955276:ios:[A-Za-z0-9]+",d[prefix+"FIREBASE_APP_ID"])
+              assert re.fullmatch(r"AIza[A-Za-z0-9_-]{20,60}",d[prefix+"FIREBASE_API_KEY"])
+              assert re.fullmatch(r"[a-f0-9]{64}",b["artifactPassphrase"])
+              private=Path(os.environ["RUNNER_TEMP"])/"vip-private"
+              private.mkdir(mode=0o700,exist_ok=False)
+              (private/"defines.json").write_text(json.dumps(d))
+              (private/"passphrase").write_text(b["artifactPassphrase"]+"\n")
+          except Exception:
+              sys.exit("Staging bundle invalid. No private values printed.")
+          print("Validated isolated staging inputs.")
+          PY
+      - name: Compile connected staging unsigned iPhone app without public build logs
+        run: |
+          PRIVATE="$RUNNER_TEMP/vip-private"
+          if ! flutter build ios --release --no-codesign --target lib/main_ios.dart --dart-define-from-file="$PRIVATE/defines.json" > "$PRIVATE/build.log" 2>&1; then
+            echo "Staging compile failed. Private compile output not published." >&2
+            exit 1
+          fi
+          test -d build/ios/iphoneos/Runner.app
+      - name: Package and encrypt staging build
+        run: |
+          umask 077
+          PRIVATE="$RUNNER_TEMP/vip-private"
+          mkdir -p "$RUNNER_TEMP/encrypted-staging"
+          mkdir -p "$PRIVATE/ios-package/Payload"
+          ditto build/ios/iphoneos/Runner.app "$PRIVATE/ios-package/Payload/Runner.app"
+          actual=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PRIVATE/ios-package/Payload/Runner.app/Info.plist")
+          test "$actual" = "com.mashaheerelarabvip.preview"
+          (cd "$PRIVATE/ios-package" && /usr/bin/zip -qry "$PRIVATE/MA_Production_iOS_STAGING_UNSIGNED.ipa" Payload)
+          INPUT="$PRIVATE/MA_Production_iOS_STAGING_UNSIGNED.ipa"
+          command -v gpg >/dev/null || brew install gnupg
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$PRIVATE/passphrase" \
+            --symmetric --cipher-algo AES256 --compress-algo none \
+            --output "$RUNNER_TEMP/encrypted-staging/$(basename "$INPUT").gpg" "$INPUT"
+          test -s "$RUNNER_TEMP/encrypted-staging/$(basename "$INPUT").gpg"
+      - name: Upload encrypted artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: MA_Production_iOS_STAGING_ENCRYPTED
+          path: ${{ runner.temp }}/encrypted-staging/*.gpg
+          if-no-files-found: error
+          retention-days: 3
+      - name: Remove private temporary files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/vip-private" "$RUNNER_TEMP/encrypted-staging" build .dart_tool
