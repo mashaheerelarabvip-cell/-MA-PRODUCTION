@@ -75,14 +75,14 @@ jobs:
           flutter pub get
       - name: Check isolated configuration guard
         run: flutter test test/vip_android_preview_config_test.dart
-      - name: Compile test-signed APK (no production signing)
+      - name: Compile debug preview APK (no production signing)
         run: |
-          flutter build apk --release --target lib/main_android.dart
-          test -s build/app/outputs/flutter-apk/app-release.apk
+          flutter build apk --debug --target lib/main_android.dart
+          test -s build/app/outputs/flutter-apk/app-debug.apk
       - name: Verify APK identity and test signature
         run: |
           mkdir -p "$RUNNER_TEMP/android-preview-output"
-          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/android-preview-output/MA_Production_Android_PREVIEW.apk"
+          cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/android-preview-output/MA_Production_Android_PREVIEW.apk"
           APK="$RUNNER_TEMP/android-preview-output/MA_Production_Android_PREVIEW.apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
@@ -91,7 +91,7 @@ jobs:
           grep -F "package: name='com.mashaheerelarabvip.preview'" "$RUNNER_TEMP/android-preview-output/package.txt"
           grep -F 'CN=Android Debug' "$RUNNER_TEMP/android-preview-output/signature.txt"
           (cd "$RUNNER_TEMP/android-preview-output" && sha256sum MA_Production_Android_PREVIEW.apk > SHA256.txt)
-          printf '%s\n' 'Test-signed Android APK, not a production release.' 'Default app opens a hold screen with Firebase disabled.' 'No production signing, Play Store upload or deployment.' "Checked-out SHA: $GITHUB_SHA" "Workflow: $GITHUB_RUN_ID" > "$RUNNER_TEMP/android-preview-output/README.txt"
+          printf '%s\n' 'Debug Android APK, test signature only; not a production release.' 'Default app opens a hold screen with Firebase disabled.' 'No production signing, Play Store upload or deployment.' "Checked-out SHA: $GITHUB_SHA" "Workflow: $GITHUB_RUN_ID" > "$RUNNER_TEMP/android-preview-output/README.txt"
       - name: Retain APK for review
         uses: actions/upload-artifact@v4
         with:
