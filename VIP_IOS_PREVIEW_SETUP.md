@@ -22,3 +22,6 @@ Before a testable release:
 4. Use authorized Apple distribution signing/provisioning and TestFlight (or an appropriate authorized test distribution method) after approval.
 
 Never add signing credentials or private keys to the repository.
+
+## macOS runner retry
+The initial macos-latest job was cancelled before any steps ran and had no build logs. Retry uses the explicit macos-15 runner; availability and successful native compilation are still unverified.
